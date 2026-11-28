@@ -123,7 +123,7 @@ def test_wrong_structure_types_and_base_validation() -> None:
 
 
 def test_golden_content_ids() -> None:
-    assert content_id(_imported()) == "a69ce56be6a21b5ce11f216b5979517379029969c5ff21639cd16808b4592fc8"
+    assert content_id(_imported()) == "b0ae4a5c721a242e3fe5e8f7810cf361bcd7ef5d5ce96f354a614db162a0ad03"
     assert content_id(_failed()) == "4604afaed70ae30ebb355c368a1f2de59f99ebebab8f7f1dea1e1df368d9d8d3"
     base = ImportRecord("cif/1/00/00/1000001.cif", "build-cod 1.0", "failed", error="ValueError: no cell")
     assert content_id(base) != content_id(_failed())
