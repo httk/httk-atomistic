@@ -22,6 +22,7 @@ from httk.core.storage import (
     IdentitySkip,
     IdentitySkipWhenNone,
     Indexed,
+    Inline,
     StorageInfo,
     Unique,
     float_matrix,
@@ -275,7 +276,7 @@ class SpeciesRecord:
     __httk_canonical_source__: ClassVar = Species
 
     name: str
-    constituents: tuple[SpeciesConstituentRecord, ...]
+    constituents: Annotated[tuple[SpeciesConstituentRecord, ...], Inline()]
     original_name: str | None = None
     attached: tuple[str, ...] | None = None
     nattached: tuple[int, ...] | None = None
@@ -1081,7 +1082,7 @@ class ChemicalCompositionRecord:
     )
     __httk_canonical_source__: ClassVar = ChemicalComposition
 
-    amounts: tuple[CompositionAmountRecord, ...]
+    amounts: Annotated[tuple[CompositionAmountRecord, ...], Inline()]
     mode: str
 
     @classmethod
@@ -1128,7 +1129,7 @@ class NormalizedCompositionRecord:
     )
     __httk_canonical_source__: ClassVar = Composition
 
-    amounts: tuple["NormalizedCompositionAmountRecord", ...]
+    amounts: Annotated[tuple["NormalizedCompositionAmountRecord", ...], Inline()]
     complete: bool
 
     @classmethod
@@ -2266,7 +2267,7 @@ class NumericSpeciesRecord:
     __httk_canonical_source__: ClassVar = Species
 
     name: str
-    constituents: tuple[NumericSpeciesConstituentRecord, ...]
+    constituents: Annotated[tuple[NumericSpeciesConstituentRecord, ...], Inline()]
     original_name: str | None = None
     attached: tuple[str, ...] | None = None
     nattached: tuple[int, ...] | None = None
@@ -2356,7 +2357,7 @@ class NumericNormalizedCompositionRecord:
     )
     __httk_canonical_source__: ClassVar = Composition
 
-    amounts: tuple[NumericCompositionAmountRecord, ...]
+    amounts: Annotated[tuple[NumericCompositionAmountRecord, ...], Inline()]
     complete: bool
 
     def __post_init__(self) -> None:
@@ -2699,7 +2700,7 @@ class TrajectoryRecord:
     species_at_sites: tuple[str, ...]
     reference_frame_indexes: tuple[int, ...]
     reference_frame_structures: tuple[UnitcellStructureRecord, ...]
-    observable_summaries: tuple[ObservableSummaryRecord, ...]
+    observable_summaries: Annotated[tuple[ObservableSummaryRecord, ...], Inline()]
     source_locator: Annotated[str | None, IdentitySkip()] = field(default=None, compare=False)
     id: Annotated[str | None, IdentitySkip(), Indexed()] = field(default=None, compare=False)
     immutable_id: Annotated[str | None, IdentitySkip(), Unique()] = field(default=None, compare=False)
@@ -3137,7 +3138,7 @@ class BarePrototypeRecord:
 
     spacegroup_it_number: int | None
     spacegroup_hall_entry: str | None
-    occupations: tuple[PrototypeOccupation, ...]
+    occupations: Annotated[tuple[PrototypeOccupation, ...], Inline()]
     undetermined: Annotated[str | None, IdentitySkipWhenNone()] = None
     canonical_form: int = _LABEL_FORM_VERSION
     id: Annotated[str | None, IdentitySkip(), Indexed()] = field(default=None, compare=False)
@@ -3212,7 +3213,7 @@ class PrototypeRecord:
 
     spacegroup_it_number: int | None
     spacegroup_hall_entry: str | None
-    occupations: tuple[PrototypeOccupation, ...]
+    occupations: Annotated[tuple[PrototypeOccupation, ...], Inline()]
     representative: FundamentalDomainTemplateRecord | None = None
     discriminator: str | None = None
     undetermined: Annotated[str | None, IdentitySkipWhenNone()] = None
@@ -3814,8 +3815,8 @@ class ProtonettypeRecord:
 
     spacegroup_it_number: int | None
     spacegroup_hall_entry: str | None
-    occupations: tuple[PrototypeOccupation, ...]
-    net: tuple[ProtonetBondRecord, ...]
+    occupations: Annotated[tuple[PrototypeOccupation, ...], Inline()]
+    net: Annotated[tuple[ProtonetBondRecord, ...], Inline()]
     shapes: tuple[str, ...] = ()
     torsions: tuple[str, ...] = ()
     undetermined: Annotated[str | None, IdentitySkipWhenNone()] = None
@@ -3915,7 +3916,7 @@ class ProtonetstructureRecord:
     spacegroup_it_number: int | None
     spacegroup_hall_entry: str | None
     occupations: tuple[WyckoffOccupationRecord, ...]
-    net: tuple[ProtonetBondRecord, ...]
+    net: Annotated[tuple[ProtonetBondRecord, ...], Inline()]
     shapes: tuple[str, ...] = ()
     torsions: tuple[str, ...] = ()
     undetermined: Annotated[str | None, IdentitySkipWhenNone()] = None
