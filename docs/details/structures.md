@@ -413,7 +413,9 @@ live provider computes from the exact interface.
 `httk.core.ImportRecord` subclasses (`imports` family) that embed the imported structure's record
 in a `structure` field, set exactly when `status` is `"imported"`; build it with
 `ASUStructureRecord.from_structure`, `UnitcellStructureRecord.from_structure` or, for a CIF block,
-`CIFStructureRecord(**project_storage_record(CIFStructureRecord, block))`. The structure is part of
+`CIFStructureRecord(**project_storage_record(CIFStructureRecord, block))`, which keeps the block's
+items as searchable rows and its bulky reflection data as one compressed value
+([storing CIF blocks](cif.md#storing-and-serving-cif-blocks)). The structure is part of
 the import's content identity. Saving the import stores the structure once, shared by imports of
 equal structures from different sources, with its own entry id, fetchable, searchable and served in
 OPTIMADE `structures` listings as a `structures` record. `bulk.save(..., promote=<the structure's

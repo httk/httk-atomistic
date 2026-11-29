@@ -646,15 +646,47 @@ same header and dialect, and a block other than the last cannot end with an own-
 
 {py:class}`~httk.atomistic.CIFStructureRecord` (registered as `atomistic-cif-structure`, entry
 family `structures`) stores a `CIFStructure`: its block name, dialect, a `canonical_form`
-version, and the header, leading comments and items as one canonical JSON text. Equal blocks
-have equal content ids: files that are equivalent under the content rule above give the same
-id, and any difference that rule counts as content gives a different one. The JSON text,
-`content_json`, is a `Large()` field: SQL stores keep it as compressed chunks of at most 64 KiB,
-so very large blocks do not inflate DuckDB's memory per vector, and it cannot be filtered or
-projected in queries; fetch the record to read it.
+version, the header and leading comments, and the block's content as rows:
+
+- `items`: one {py:class}`~httk.atomistic.storage.CIFItemRow` per top-level item in document
+  order, with its `kind` (`"item"`, `"loop"`, `"comment"` or `"save"`), the data `name`, the
+  `value_kind` (`"string"`, `"text"`, `"number"`, `"gap"`, `"list"` or `"table"`) and the exact
+  `value` token as written (`"1.50(3)"`, not a float). A loop row holds its data names, a save
+  frame is one row, and placed comments are kept with their item.
+- `loop_rows`: one {py:class}`~httk.atomistic.storage.CIFLoopRow` per row of each non-diverted
+  loop, holding the row's values as JSON.
+- `payload`: bulky content in one compressed `Large()` field. An item value or save frame
+  whose JSON exceeds 32 KiB (an embedded `_shelx_hkl_file`, for example) and a loop with more
+  than 4,096 rows, a row over 32 KiB or rows over 1 MiB in total (reflection and powder-profile
+  loops) move here, so every stored item `value` and loop row is at most 32 KiB. Comments, loop
+  data names, the header and the leading comments are not bounded.
+
+Item rows are searchable. Use one element variable so that both conditions hold on the same
+item:
+
+```python
+search = store.searcher()
+v = search.variable(CIFStructureRecord)
+it = v.items
+search.add((it.name == "_journal_year") & (it.value == "2001"))
+blocks = [row.v for row in search.results(v=v)]
+```
+
+Writing `(v.items.name == "_journal_year") & (v.items.value == "2001")` instead matches blocks
+where any item has the name and any, possibly other, item has the value. Data names are matched
+as written (case-sensitive) and there is no index on them, so a query scans the item rows. Loop
+values are one JSON string per row, not searchable by column, and the payload is not searchable;
+fetch the record to read them.
+
+Equal blocks have equal records and content ids: files that are equivalent under the content
+rule above give the same id, and any difference that rule counts as content gives a different
+one. A CIF written from a record is equal to the original under that rule (tokens, item and
+loop order, comments), but not in whitespace or line layout. A block is ~100 item rows and a
+few hundred loop rows, so saving, hashing and fetching a CIF record costs more than a
+single-text record would.
 Each block of a file is an independent entry: keep the order and ids of a file's
 blocks yourself, and identical blocks deduplicate. MongoDB's 16 MB document limit bounds one
-block after compression.
+block, rows and compressed payload together.
 
 `store.save(cs)` stores a block. `httk.core.coerce(record, CIFStructure)` turns a fetched record
 back into the block; the record also converts like any structure source, so

@@ -7,7 +7,6 @@ import dataclasses
 import datetime
 import gzip
 import io
-import json
 import logging
 import os
 import uuid
@@ -50,7 +49,7 @@ from httk.atomistic.io.cif.cif_reader import _legacy_block
 from httk.atomistic.io.cif.cif_writer import write_cif
 from httk.atomistic.io.cif.mcif_parser import _mcif_payload
 from httk.atomistic.models.structure.backend import StructureBackend
-from httk.atomistic.storage.cif_record import _cif_structure_from_record
+from httk.atomistic.storage.cif_record import CIFLoopRow, _cif_structure_from_record
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MALFORMED = FIXTURES / "malformed_auxiliary_loop.cif"
@@ -367,38 +366,94 @@ def test_every_value_kind_round_trips_through_the_record() -> None:
 
 
 def test_the_record_rejects_non_canonical_and_malformed_content() -> None:
-    record = _record(CIFStructure.from_cif(BONDED))
-    spaced = dataclasses.replace(record, content_json=json.dumps(json.loads(record.content_json)))
-    assert _cif_structure_from_record(spaced) == CIFStructure.from_cif(BONDED)
-    with pytest.raises(ValueError, match="not canonical"):
-        CIFStructureRecord.__httk_validate__(spaced)
-    with pytest.raises(ValueError, match="canonical cif form 2, but this httk-atomistic uses 1.*rebuild the database"):
-        CIFStructure._backend_adopt(dataclasses.replace(record, canonical_form=2))
-    document = json.loads(record.content_json)
-    for broken in (
-        {**document, "extra": []},
-        {**document, "items": [{"name": "_a", "value": {"number": "?"}, "comments": []}]},
-        {**document, "items": [{"name": "_a", "value": {"float": 1.5}, "comments": []}]},
-        {
-            **document,
-            "items": [{"name": "_a", "value": {"string": "x"}, "comments": [[True, {"comment": "c", "inline": True}]]}],
-        },
-        {**document, "header": [{"comment": "c", "inline": 1}]},
-        {**document, "items": [{"save": "f", "items": [], "x": 1}]},
-    ):
-        with pytest.raises((TypeError, ValueError)):
-            _cif_structure_from_record(dataclasses.replace(record, content_json=json.dumps(broken)))
-    deep = (
-        '{"header":[],"leading":[],"items":[{"name":"_a","value":' + '{"list":[' * 70 + "]}" * 70 + ',"comments":[]}]}'
+    cs = CIFStructure(
+        "m",
+        (
+            CIFComment("c", inline=True),
+            CIFDataItem("_a", "x", ((1, CIFComment("after", inline=True)),)),
+            CIFDataItem("_l", ("1", "2")),
+            CIFLoop(("_p", "_q"), (("1", "2"), ("3", "4"))),
+            CIFLoop(("_r",), (("5",),)),
+            CIFSaveFrame("f", (CIFDataItem("_e", "?"),)),
+            CIFDataItem("_big", "b" * 40_000),
+        ),
+        dialect="mcif",
     )
+    record = _record(cs)
+    assert _cif_structure_from_record(record) == cs and record.payload is not None
+    items, rows = record.items, record.loop_rows
+
+    def item(index: int, **changes: Any) -> CIFStructureRecord:
+        changed = dataclasses.replace(items[index], **changes)
+        return dataclasses.replace(record, items=(*items[:index], changed, *items[index + 1 :]))
+
+    spaced = dataclasses.replace(
+        record, loop_rows=(dataclasses.replace(rows[0], values='[{"string": "1"},{"string":"2"}]'), *rows[1:])
+    )
+    assert _cif_structure_from_record(spaced) == cs
+    for loose in (  # decode alike and compare equal, but 1 and 3.0 have other content ids than True and 3
+        spaced,
+        item(0, inline=1),
+        item(1, diverted=0),
+        dataclasses.replace(record, loop_rows=(dataclasses.replace(rows[0], item=3.0), *rows[1:])),
+    ):
+        with pytest.raises(ValueError, match="not canonical"):
+            CIFStructureRecord.__httk_validate__(loose)
+    with pytest.raises(ValueError, match="canonical cif form 1, but this httk-atomistic uses 2.*rebuild the database"):
+        CIFStructure._backend_adopt(dataclasses.replace(record, canonical_form=1))
+    malformed = (
+        item(0, kind="frame"),  # an unknown kind
+        item(0, kind=["comment"]),
+        item(1, inline=True),  # a field the kind does not have
+        item(1, name=None),
+        item(0, comments='[[0,{"comment":"c","inline":true}]]'),
+        item(3, value=None),
+        item(1, value=None),  # a value missing although not diverted
+        item(1, comments="[]"),  # no comments are None
+        item(0, inline=2),  # inline is a bool or 0/1
+        item(0, inline="1"),
+        item(0, diverted=True, value=None),
+        item(6, diverted=False),  # a diverted value kept in the row
+        item(1, diverted=True, value=None),  # a diverted row missing from the payload
+        item(6, diverted=0, value="b"),
+        item(6, value_kind="text"),  # the diverted value object is a string
+        dataclasses.replace(record, payload=None),
+        dataclasses.replace(record, payload="{}"),  # a payload present but empty
+        dataclasses.replace(record, payload=""),
+        dataclasses.replace(record, payload=record.payload.replace('"6"', '"06"')),  # a key without a diverted row
+        dataclasses.replace(record, payload=record.payload[:-1] + ',"1":{"string":"x"}}'),
+        dataclasses.replace(_record(CIFStructure("a", (CIFDataItem("_a", "x"),))), payload='{"0":{"string":"x"}}'),
+        dataclasses.replace(record, loop_rows=(*rows, CIFLoopRow(1, '[{"string":"x"}]'))),  # not a loop
+        dataclasses.replace(record, loop_rows=(rows[2], *rows[:2])),  # out of order
+        dataclasses.replace(record, loop_rows=(CIFLoopRow(3, '[{"string":"1"}]'), *rows[1:])),  # a wrong width
+        item(1, value_kind="float"),
+        item(1, value_kind="number", value="?"),
+        item(2, value='[{"float":1.5}]'),
+        item(1, comments='[[true,{"comment":"c","inline":true}]]'),
+        dataclasses.replace(record, header='[{"comment":"c","inline":1}]'),
+        dataclasses.replace(record, header='[{"comment":"é","inline":false}]'),  # non-ASCII JSON
+        item(5, value='{"items":[],"save":"f","x":1}'),
+        item(5, name="g"),  # the frame's name differs from the row's
+        item(3, value='"_p"'),
+    )
+    for broken in malformed:
+        with pytest.raises(ValueError):
+            _cif_structure_from_record(broken)
+    deep = "[" + '{"list":[' * 69 + "]}" * 69 + "]"
     with pytest.raises(ValueError, match="nested deeper than 64"):
-        _cif_structure_from_record(dataclasses.replace(record, content_json=deep))
-    with pytest.raises(ValueError, match="malformed document"):
-        _cif_structure_from_record(dataclasses.replace(record, content_json="[" * 100_000))
+        _cif_structure_from_record(item(2, value=deep))
+    with pytest.raises(ValueError, match="malformed header"):
+        _cif_structure_from_record(dataclasses.replace(record, header="[" * 100_000))
+    with pytest.raises(ValueError, match="malformed loop row"):
+        _cif_structure_from_record(dataclasses.replace(record, loop_rows=(CIFLoopRow(3, "[" * 100_000), *rows[1:])))
+    with pytest.raises(ValueError, match="malformed header"):
+        _cif_structure_from_record(dataclasses.replace(record, header="[1,]"))
     with pytest.raises(ValueError, match="dialect"):
         dataclasses.replace(record, dialect="cif2")
     with pytest.raises(TypeError):
         dataclasses.replace(record, canonical_form=True)
+    with pytest.raises(TypeError):
+        dataclasses.replace(record, items=list(items))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -588,12 +643,16 @@ def test_strings_utf8_cannot_encode_and_repeated_json_keys_are_rejected() -> Non
         CIFDataItem("_a", "x\ud800")
     with pytest.raises(ValueError, match="encodable as UTF-8"):
         CIFComment("\udfff")
-    record = _record(CIFStructure("a", (CIFDataItem("_a", "x"),)))
-    surrogate = dataclasses.replace(record, content_json=record.content_json.replace('"x"', '"\\ud800"'))
-    with pytest.raises(ValueError, match="encodable as UTF-8"):
-        _cif_structure_from_record(surrogate)
-    repeated = dataclasses.replace(record, content_json=record.content_json[:-1] + ',"items":[]}')
-    with pytest.raises(ValueError, match="malformed document"):
+    record = _record(CIFStructure("a", (CIFDataItem("_a", "x"), CIFDataItem("_l", ("x",))), dialect="mcif"))
+    row, listed = record.items
+    for items in (
+        (dataclasses.replace(row, value="x\ud800"), listed),
+        (row, dataclasses.replace(listed, value='[{"string":"\\ud800"}]')),
+    ):
+        with pytest.raises(ValueError, match="encodable as UTF-8"):
+            _cif_structure_from_record(dataclasses.replace(record, items=items))
+    repeated = dataclasses.replace(record, header='[{"comment":"c","inline":false,"inline":true}]')
+    with pytest.raises(ValueError, match="malformed header"):
         _cif_structure_from_record(repeated)
 
 

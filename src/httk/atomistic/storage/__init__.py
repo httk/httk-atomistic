@@ -1,4 +1,4 @@
-from .cif_record import CIFStructureRecord
+from .cif_record import CIFItemRow, CIFLoopRow, CIFStructureRecord
 from .import_records import ASUStructureImportRecord, CIFStructureImportRecord, UnitcellStructureImportRecord
 from .records import (
     AssemblyGroupRecord,
@@ -51,6 +51,8 @@ __all__ = [
     "BarePrototypeRecord",
     "BondSourceRecord",
     "BondTorsionsRecord",
+    "CIFItemRow",
+    "CIFLoopRow",
     "CIFStructureImportRecord",
     "CIFStructureRecord",
     "CellRecord",
