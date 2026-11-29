@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, cast
 
 from httk.core import DecimalGap, DecimalScalar
-from httk.core.storage import IdentitySkip, Indexed, StorageInfo, Unique
+from httk.core.storage import IdentitySkip, Indexed, Large, StorageInfo, Unique
 
 from httk.atomistic.io.cif.cif_items import (
     _MAX_NESTING,
@@ -217,7 +217,7 @@ class CIFStructureRecord:
 
     block_name: str
     dialect: str
-    content_json: str
+    content_json: Annotated[str, Large()]
     canonical_form: int = _CIF_ITEMS_FORM_VERSION
     id: Annotated[str | None, IdentitySkip(), Indexed()] = field(default=None, compare=False)
     immutable_id: Annotated[str | None, IdentitySkip(), Unique()] = field(default=None, compare=False)

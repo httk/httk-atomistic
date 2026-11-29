@@ -648,11 +648,13 @@ same header and dialect, and a block other than the last cannot end with an own-
 family `structures`) stores a `CIFStructure`: its block name, dialect, a `canonical_form`
 version, and the header, leading comments and items as one canonical JSON text. Equal blocks
 have equal content ids: files that are equivalent under the content rule above give the same
-id, and any difference that rule counts as content gives a different one. The stored text
-cannot be queried by
-data name. Each block of a file is an independent entry: keep the order and ids of a file's
+id, and any difference that rule counts as content gives a different one. The JSON text,
+`content_json`, is a `Large()` field: SQL stores keep it as compressed chunks of at most 64 KiB,
+so very large blocks do not inflate DuckDB's memory per vector, and it cannot be filtered or
+projected in queries; fetch the record to read it.
+Each block of a file is an independent entry: keep the order and ids of a file's
 blocks yourself, and identical blocks deduplicate. MongoDB's 16 MB document limit bounds one
-block.
+block after compression.
 
 `store.save(cs)` stores a block. `httk.core.coerce(record, CIFStructure)` turns a fetched record
 back into the block; the record also converts like any structure source, so
