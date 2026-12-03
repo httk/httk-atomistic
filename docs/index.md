@@ -3,7 +3,7 @@
 This site documents specifically the *httk-atomistic* module. For the full
 documentation of *httk₂* as a whole, see [docs.httk.org](https://docs.httk.org).
 
-*httk-atomistic* is a *httk₂* module providing crystal structure representations under the namespace `httk.atomistic`. It also carries the file input/output stack for atomistic data — the CIF/mCIF reader and writer, the VASP POSCAR/CONTCAR and output-file readers, the WAVECAR binary reader/writer, the lossless `.httkstruct` exact structure format, and the OPTIMADE trajectory JSON Lines holding format — registering these readers with *httk-core* through `httk.registry.io.atomistic`.
+*httk-atomistic* is a *httk₂* module providing crystal structure representations under the namespace `httk.atomistic`. It also carries the file input/output stack for atomistic data — the CIF/mCIF reader and writer (including lossless `CIFStructure` blocks), the VASP POSCAR/CONTCAR and output-file readers, the WAVECAR binary reader/writer, the Quantum ESPRESSO, ABINIT, CP2K and LAMMPS structure-file readers and writers, the LAMMPS dump trajectory reader, the lossless `.httkstruct` exact structure format, and the OPTIMADE trajectory JSON Lines holding format — registering these readers with *httk-core* through `httk.registry.io.atomistic`.
 
 ```{admonition} Quick links
 :class: tip
@@ -26,11 +26,13 @@ documentation of *httk₂* as a whole, see [docs.httk.org](https://docs.httk.org
 - **Reading and writing CIF files**: {doc}`cif`
 - **Reading POSCAR/CONTCAR files**: {doc}`poscar`
 - **Reading VASP output files**: {doc}`vasp_outputs`
+- **VASP total density of states (DOSCAR)**: {doc}`doscar`
 - **Reading and writing WAVECAR files**: {doc}`wavecar`
 - **Plane-wave wavefunctions**: {doc}`wavefunctions`
 - **Exact structure files**: {doc}`httk_structure`
 - **Trajectory JSON Lines**: {doc}`trajectory_jsonl`
-- **LAMMPS trajectories**: {doc}`lammps`
+- **LAMMPS dumps and data files**: {doc}`lammps`
+- **Quantum ESPRESSO, ABINIT and CP2K files**: {doc}`qe`, {doc}`abinit`, {doc}`cp2k`
 - **Runnable examples**: {doc}`examples/index`
 - **Examples notebook**: {doc}`notebooks/examples`
 - **Disorder walkthrough**: {doc}`notebooks/disorder`

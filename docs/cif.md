@@ -117,6 +117,28 @@ against the geometry, and is written when the network has them. All are describe
 {doc}`details/cif`, sections "Bond loops", "Torsion loops" and "Bond networks, shapes and
 sources in CIF".
 
+## Lossless CIF blocks
+
+`load()` keeps only what the structure model has a channel for. To keep everything a data
+block says (every item and loop, comments, numbers with their spelling and uncertainty), read
+it as a {py:class}`~httk.atomistic.CIFStructure`: `CIFStructure.from_cif(path)` for a file with
+one block, `read_cif_structures(path)` for one per block. A block converts like any structure
+source and saves back losslessly:
+
+```python
+import httk.core
+from httk.atomistic import ASUStructureView, CIFStructure, read_cif_structures
+
+block = CIFStructure.from_cif("example.cif")       # exactly one data block, as written
+print(block.value("_cell_length_a"))               # DecimalScalar('5.6402(3)')
+structure = ASUStructureView(block).resolve()      # what httk.core.load("example.cif") gives
+httk.core.save(read_cif_structures("several.cif"), "copy.cif")  # every block, equivalently
+```
+
+`store.save(block)` stores it as a {py:class}`~httk.atomistic.CIFStructureRecord`, whose
+items are searchable rows. The content rule, conversion, storage and serving are in
+{doc}`details/cif`, section "Lossless reading and `CIFStructure`".
+
 ## Bibliographic references
 
 `cif_references(block)` returns the references a CIF data block states as

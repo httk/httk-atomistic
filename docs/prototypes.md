@@ -62,6 +62,9 @@ The levels combine by adding one piece of information at a time. These are
 information-content relationships, not class inheritance:
 
 - BarePrototype + species assignment → BareProtostructure
+- BarePrototype + covalent bonding net → Protonettype
+- BareProtostructure + covalent bonding net → Protonetstructure
+- Protonettype + species assignment → Protonetstructure
 - BarePrototype + representative/discriminator → Prototype
 - BareProtostructure + representative/discriminator → Protostructure
 - Prototype + species assignment → Protostructure
@@ -1224,6 +1227,8 @@ The families have durable, layout-independent storage records in
 | --- | --- | --- |
 | `BarePrototypeRecord` | `atomistic_bare_prototype` | `BarePrototype` |
 | `BareProtostructureRecord` | `atomistic_bare_protostructure` | `BareProtostructure` |
+| `ProtonettypeRecord` | `atomistic_protonettype` | `Protonettype` |
+| `ProtonetstructureRecord` | `atomistic_protonetstructure` | `Protonetstructure` |
 | `PrototypeRecord` | `atomistic_prototype` | `Prototype` |
 | `ProtostructureRecord` | `atomistic_protostructure` | `Protostructure` |
 | `FundamentalDomainTemplateRecord` | `atomistic_fundamental_domain_template` | `FundamentalDomainTemplate` |
@@ -1238,7 +1243,7 @@ discriminator, and store the optional representative as a nested record
 `FundamentalDomainStructureRecord` for a protostructure) and the optional
 discriminator as a plain column. `Structuretype` itself stays non-storable.
 
-All four classification records render the **httk label** (for example `AB_cF8_225_a_b` and `AB_cF8_225_a_b:Na-Cl`) as a queryable
+All six classification records render the **httk label** (for example `AB_cF8_225_a_b` and `AB_cF8_225_a_b:Na-Cl`) as a queryable
 `label` column. The content ids are unchanged by this — the label is a
 convenience and query column, not the record's identity, and it is not unique:
 the discriminator is not part of the label, so records that share occupations
@@ -1248,7 +1253,8 @@ by row (content id), never by label.
 
 The bare registry records are `atomistic-bare-prototype` (family
 `bare_prototypes`) and `atomistic-bare-protostructure` (family
-`bare_protostructures`). The refined records are `atomistic-prototype` (family `prototypes`) and
+`bare_protostructures`), the protonet records `atomistic-protonettype` (family
+`protonettypes`) and `atomistic-protonetstructure` (family `protonetstructures`). The refined records are `atomistic-prototype` (family `prototypes`) and
 `atomistic-protostructure` (family `protostructures`), with
 `atomistic-fundamental-domain-structure` in the `structures` family.
 `FundamentalDomainTemplateRecord` is an embedded component record (nested inside

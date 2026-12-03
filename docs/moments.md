@@ -39,9 +39,14 @@ number/label fields. Magnetic CIFs are read through
 
 The exactly-held moments and the magnetic space group survive loading; expanding
 a `SymopsStructure` applies its operations to the axial moments in the lattice
-frame. Loading is one-way: **writing magCIF is not yet supported** — no `.mcif`
-writer is registered, and saving a loaded `SymopsStructure` to `.cif` degrades to
-a nonmagnetic P1 CIF that drops the moments.
+frame. `httk.core.save(magnetic, "out.mcif")` writes a `SymopsStructure` back as an
+mCIF: its listed sites, its magnetic operations with their time reversal, the BNS
+number and label, and the moments in the crystal-axis frame, as decimals of twelve
+significant digits (a Cartesian moment projected onto an oblique cell comes back
+within that rounding); the moments' refinement metadata (decimal steps, ESDs,
+`symmform`) is not written. Only a `SymopsStructure` writes as mCIF; magnetic-symmetry detection for a
+plain or modulated structure is out of scope. Saving it to `.cif` instead gives an
+ordinary structural CIF without the moments.
 
 ## Standardization carries moments through
 

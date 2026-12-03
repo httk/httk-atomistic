@@ -128,7 +128,7 @@ interpretation; class instances are selected by their type.
 ## Notes
 
 - A `UnitcellStructure` is already the unit-cell backend and a length-3 triple uses
-  `PlainStructure`. A malformed triple raises `TypeError` from `create`.
+  `PlainStructure`. A malformed triple is accepted by no backend, so the view raises `TypeError`.
   Pass `kind="unitcell"` or `kind="plain"` to force an interpretation.
 - `UnitcellStructureView` and the `*View` views are lazy per component: each backend
   accessor is normalized on first access. `PlainStructureView`, `PlainCellView`,
@@ -407,6 +407,16 @@ disordered numeric entry follow the rounded concentrations described above, so t
 the exact entry's formula, and a served formula can differ in its last digits from the one a
 live provider computes from the exact interface.
 
+### Structure records and their source file
+
+`UnitcellStructureRecord.from_structure(structure)` (and `ASUStructureRecord.from_structure`
+for an asymmetric unit) builds the complete nested storage record of a structure value;
+`store.save(structure)` does the same internally. A unit-cell record (exact or numeric) can
+also name the verbatim file the structure was read from in its record-only `source_file` field, an
+`httk.core.FileRecord`: set it with `dataclasses.replace(record, source_file=...)` on the
+result of `from_structure`. It is not part of the structure value, so it is dropped when the
+record is presented as a structure again, and a record without it keeps its content id.
+
 ### Import records of structures
 
 `ASUStructureImportRecord`, `UnitcellStructureImportRecord` and `CIFStructureImportRecord` are
@@ -573,7 +583,10 @@ element): `nperiodic_dimensions`, `dimension_types`, `elements_ratios`, and the
 `chemical_formula_reduced` / `_anonymous` / `_descriptive` strings. The
 `structure.formula` convenience is an eager reduced-formula `str` view and
 raises for incomplete compositions; use `chemical_formula_reduced` when the
-documented `str | None` result is required. It also
+documented `str | None` result is required. A species concentration that is exactly
+an integer and carries no measured precision (the `1` of a species given as `"Si"` or
+read from a POSCAR) is served as the JSON integer `1`, so a structure read back from the
+response has the same content id. It also
 accepts `None` for a known entry that has no structure (structural properties then
 serve null), and can serve custom database-specific properties via an extended
 definition:

@@ -23,6 +23,13 @@ for structure, (step, positions) in trajectory.samples("step", "cartesian_positi
     print(step, structure.cell.volume, positions[0])
 ```
 
+`httk.core.load` dispatches dumps named `*.lammpstrj` or `*.lammpsdump` (also
+compressed) to the same backend and passes its keyword arguments on, so
+`load("run.lammpstrj", species={1: "Si", 2: "O"}, units="metal")` returns a
+`LammpsTrajectory`; for any other name add `format="lammps-dump"`. The reader
+function behind it is `httk.atomistic.integrations.lammps.io.read_lammps_dump`, which
+only checks the path and defers all reading to the trajectory.
+
 `frames()` and `samples()` reopen the source and keep memory bounded by one
 frame. `observable(name)` returns a tuple and therefore materializes that one
 observable. `nframes` and indexed access re-stream the file; the path-backed
@@ -74,9 +81,9 @@ records, arbitrary computed-column semantics, or a thermodynamic-log join.
 
 ## Data files
 
-`httk.core.load` reads LAMMPS data files (the `read_data` format) and
-`httk.core.save` writes them. Data file names such as `data.si` or `in.lmp`
-are ambiguous, so the reader claims no extension and the format is always
+`httk.core.load` reads LAMMPS data files (the `read_data` format, through
+`httk.atomistic.integrations.lammps.io.read_lammps_data`) and `httk.core.save`
+writes them. Data file names such as `data.si` or `in.lmp` are ambiguous, so the reader claims no extension and the format is always
 selected explicitly: `load("data.si", format="lammps-data")`. `save(s, "x.lmp")`
 selects the writer by the `.lmp` extension. Only `atomic` atom-style files are
 read: a `# atomic` comment on the `Atoms` line (5 columns, or 8 with image flags

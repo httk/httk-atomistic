@@ -10,6 +10,12 @@ space-group *setting* with its symmetry operations and Wyckoff table, and
 :class:`SettingTransform` relates any setting to the International Tables standard one,
 so a structure in an arbitrary non-standard setting can be represented without loss.
 The underlying tables ship in :mod:`httk.atomistic.data`.
+
+Structures are classified exactly at several material-information levels (Formulatype, the
+bare, bonding-net and refined prototype/protostructure families, Structuretype), and may carry
+a covalent :class:`BondNetwork`. The atomistic file readers and writers (CIF/mCIF, VASP, Quantum
+ESPRESSO, ABINIT, CP2K, LAMMPS, ``.httkstruct``) register with :func:`httk.core.load` and
+:func:`httk.core.save` through ``httk.registry.io.atomistic``.
 """
 
 # ruff: noqa: I001

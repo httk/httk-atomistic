@@ -65,7 +65,7 @@ generic or shared names take an explicit `format=`:
 | Quantum ESPRESSO | pw.x input (structure), pw.x output (trajectory) | pw.x geometry input | `.pwi`, `.pwo` | `qe-pw-input`, `qe-pw-output` |
 | ABINIT | input (structure), main output (trajectory) | geometry input | `.abi`, `.abo` | `abinit-input`, `abinit-output` |
 | CP2K | input and `.restart` (structure) | `&SUBSYS` block | none | `cp2k-input` |
-| LAMMPS | data file (structure) | data file | `.lmp` | `lammps-data` |
+| LAMMPS | data file (structure), dump (trajectory) | data file | `.lmp`; dumps `.lammpstrj`, `.lammpsdump` | `lammps-data`, `lammps-dump` |
 
 `save` writes the geometry part only; calculation parameters belong to the
 `httk.codes.<code>` input writers of the *httk-workflow-<code>* packages. See

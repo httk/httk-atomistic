@@ -2,7 +2,8 @@
 
 *httk-atomistic* reads the structure of ABINIT input files and the geometries
 an ABINIT main output echoes, and writes the structure variables of an ABINIT
-input. The readers live in `httk.atomistic.integrations.abinit.io`;
+input. The readers live in `httk.atomistic.integrations.abinit.io`
+(`read_abinit_input`, `read_abinit_output`);
 `httk.core.load` and `httk.core.save` dispatch to them by extension:
 
 | File | `load` returns | `save` writes | Format tag | Extension |

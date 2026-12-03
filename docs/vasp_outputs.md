@@ -38,8 +38,8 @@ source = Path("POSCAR")
 source.write_bytes(text.encode())
 payload = httk.core.load(str(source), raw=True)
 payload["coords"][0] = ["9", "9", "9"]  # raw still wins
-httk.core.save(payload, "POSCAR.copy")
-assert Path("POSCAR.copy").read_bytes() == source.read_bytes()
+httk.core.save(payload, "copy.vasp")  # the writer is chosen by POSCAR/CONTCAR or .poscar/.vasp
+assert Path("copy.vasp").read_bytes() == source.read_bytes()
 ```
 
 ## OUTCAR
@@ -157,6 +157,7 @@ with VASPOutputs("calculation") as outputs:
 ```
 
 The runnable {doc}`/examples/parse_vasp_outputs` walks the composite reader
-end to end. For WAVECAR files, see {doc}`wavecar`.
+end to end. For WAVECAR files, see {doc}`wavecar`; for the total density of states in a
+DOSCAR, see {doc}`doscar`.
 
 To ingest a directory tree of finished calculations into a database and serve it over OPTIMADE, see the [From VASP calculations](https://docs.httk.org/dev/develop/serving-data/vasp-calculations.html) walkthrough.

@@ -328,8 +328,8 @@ a load.
 from httk.core import load
 from httk.atomistic import ProtonetstructureView, canonical_protonetstructure
 
-structure = load("example.cif")
-print(structure.bonds)
+structure = load("example.cif")  # a block with a _geom_bond_ loop
+print(structure.bonds)            # None without a bond loop; the protonet calls below then raise
 print(canonical_protonetstructure(structure).label)
 print(ProtonetstructureView(structure).label)
 ```
@@ -551,9 +551,19 @@ Callers who need the strict "exact or nothing" guarantee pass `approximate=False
 (`save(structure, path, format="cif", approximate=False)`), which refuses a non-representable cell
 instead of rounding it.
 
-The current writer is an ordinary structural CIF writer, not a magnetic-CIF serializer. It
-does not provide a magnetic-moment round-trip guarantee; do not use an ordinary `.cif` save
-as archival output for native mCIF moments.
+The ordinary `.cif` writer is a structural CIF writer: it does not write magnetic moments. A
+`SymopsStructure` saved to a `.mcif` path goes through the mCIF writer instead, which writes the
+same structural channels for the listed sites (as P1 atom rows with unique labels), the magnetic
+operation loop `_space_group_symop_magn_operation.xyz` with each operation's time reversal, the
+BNS number and label, and the moments as `_atom_site_moment.crystalaxis_x/y/z` rows in the
+crystal-axis frame whatever frame they were read in. Moment components are physical values
+and are written as decimals of twelve significant digits, so crystal-axis components with at
+most twelve significant digits read back unchanged and a Cartesian moment projected onto an
+oblique cell reads back within that rounding; the refinement metadata (componentwise decimal steps, ESDs and
+`symmform` strings) is not written. Only a `SymopsStructure` is written as mCIF (a unit cell or a `ModulatedStructure`
+raises `TypeError`), and a listed site that would need several atom rows (partial occupancy, a
+mixed species) cannot carry its moment and raises `ValueError`. `exact_companions=` and
+`approximate=` work as for CIF.
 
 ## Lossless reading and `CIFStructure`
 

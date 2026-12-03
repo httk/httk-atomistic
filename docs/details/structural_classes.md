@@ -21,8 +21,10 @@ or both, identifying a particular geometrical class within the bare class.
 Each is a bare prototype or bare protostructure plus a canonical descriptor of
 its symmetric covalent bonding net. The net records covalent bonds only, written
 `~`: bond order is unspecified and dative bonds count as covalent. A missing row
-means "no covalent bond", not "no contact", and the bond list is supplied by the
-caller; *httk₂* does not decide which atom pairs are bonded. See
+means "no covalent bond", not "no contact". The bond list is the structure's own
+bond network: supplied by the caller, read from a CIF bond loop, or built by an
+explicit call to the default distance model `distance_bonds`; *httk₂* never adds a
+network to a structure on its own. See
 {doc}`../prototypes` for the notation and {doc}`../canonicalization` for the
 canonical form.
 
@@ -98,8 +100,9 @@ leaves the continuous portion unspecified rather than fabricating a distance.
 ## Labels
 
 The prototype notation is shared by the bare and refined families. Anonymous labels
-render class groups as `A`, `B`, and so on. Assigned labels append the real
-species names after `:`. The discriminator remains separate, so two values can
+render class groups as `A`, `B`, and so on. Assigned labels append the names of
+the species classes after `:` (derived from the chemistry, such as `Ti` or
+`Bi0.5Na0.5`, never a file's own species names). The discriminator remains separate, so two values can
 render the same label while remaining unequal and having different content
 identities. See {doc}`../prototypes` for the full grammar, the httk-vs-AFLOW
 comparison, and the Pearson-symbol and parser rules.

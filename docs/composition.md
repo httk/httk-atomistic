@@ -157,7 +157,9 @@ composition with ratios 4:12:4 becomes reduced `FeO3Sm` and anonymous `A3BC`.
 
 `FormulatypeView` of a structural object counts, for each species class, the
 sites that class occupies, reduces the counts by their GCD and labels them `A`,
-`B`, ... largest first. A structure's classes are its species names: a mixed
+`B`, ... largest first. A structure's classes are its
+[species classes](prototypes.md#species-classes), which go by content, not by name:
+species `Fe1` and `Fe2` that are both fully occupied iron are one class, a mixed
 (Fe,Ni) species on one position is one class, and a half-occupied site counts
 fully. The classes of a prototype or protostructure are its label classes,
 counted by conventional Wyckoff multiplicity. The text is the GCD-reduced
@@ -179,8 +181,8 @@ assert AnonymousFormulaView(value) == "A6BC"
 
 The OPTIMADE `chemical_formula_anonymous` of a structure stays composition-based
 (`AnonymousFormulaView` gives the same value). It agrees with the `Formulatype`
-only for an ordered, fully occupied structure whose species names are distinct
-elements.
+only for an ordered, fully occupied structure whose species are single elements
+without attached atoms.
 
 Each view keeps its own meaning when handed the other: `FormulatypeView` of an
 `AnonymousFormulaView` of a structural object recounts that object's sites, and

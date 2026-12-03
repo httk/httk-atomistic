@@ -6,7 +6,10 @@ equal to `s` with the same content id. It keeps everything that makes up the
 structure — the exact cell (its `scale` and `unscaled_basis` factoring, irrational
 `sqrt` entries included), reduced coordinates, the stated precisions, species
 with occupancies, masses, charges, spins and labels, site moments, assemblies,
-symmetry and composition declarations, and the source metadata. Use it to keep a
+symmetry and composition declarations, and the source metadata. A bond network
+(`structure.bonds`, see {doc}`details/asu`) is not stored yet: a structure that
+carries one is saved without it and loads back without it, so it is not equal to
+the original; a CIF file or a store record keeps the network. Use it to keep a
 structure exactly, for example as the recorded input of a calculation; use
 {doc}`cif` or {doc}`poscar` to exchange structures with other software. The format
 is specific to *httk₂*.
@@ -23,9 +26,10 @@ same = load("input.httk.json", format="httk-structure")
 The loader dispatches on the `.httkstruct` extension (also compressed, as in
 `.httkstruct.gz`); *httk-core* dispatches on the final suffix only, so a
 `.httk.json` name would claim every `.json` file and is instead reached through
-`format="httk-structure"`. Values that are not *httk₂* structures (spglib-like
-tuples, ASE or pymatgen objects) are refused rather than converted silently: pass
-`UnitcellStructureView(value)` to make that conversion explicit. Only the structure
+`format="httk-structure"`. Values that are not exact *httk₂* structures (spglib-like
+tuples, ASE or pymatgen objects, and the float-owning `NumericUnitcellStructure`) are
+refused rather than converted silently: pass `UnitcellStructureView(value)` to make
+that conversion explicit. Only the structure
 is kept: a live `VASPStructure`'s POSCAR-specific state (its comment line, selective
 dynamics flags and Cartesian form) is not part of the structure and is not stored.
 

@@ -4,7 +4,8 @@
 file CP2K writes (restart files use the input syntax), and writes a structure
 as a `&SUBSYS` block. The format tag is `cp2k-input`. CP2K's file names are
 shared with other codes (`.inp` with ORCA, `.restart` with LAMMPS binary
-restarts), so no extension selects it: always pass `format="cp2k-input"`.
+restarts), so no extension selects it: always pass `format="cp2k-input"`. The
+low-level reader is `httk.atomistic.integrations.cp2k.io.read_cp2k_input`.
 
 ```python
 import tempfile
