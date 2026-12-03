@@ -141,6 +141,9 @@ nitpick_ignore = [
     ("py:class", "Indexed"),
     ("py:class", "Unique"),
     ("py:class", "IdentitySkipWhenNone"),
+    # The Inline and Large storage markers on stored record fields render the same way.
+    ("py:class", "Inline"),
+    ("py:class", "Large"),
     # StoredPropertyProjection is new in the sibling core workspace; the
     # committed release inventory cannot name it until core is released.
     ("py:class", "httk.core.storage.StoredPropertyProjection"),
