@@ -12,7 +12,7 @@ an unstated value)::
 
     format, version (1), cell, sites, species, species_at_sites, site_moments, charge,
     molecular, assemblies, symmetry, chemical_composition, chemical_formula_descriptive,
-    chemical_formula_hill, optimization_type, immutable_id, last_modified
+    chemical_formula_hill, optimization_type, immutable_id, last_modified, bonds
 
 * ``cell``: ``unscaled_basis`` (3x3 surds), ``scale`` (surd), ``precision`` (rational),
   ``periodicity`` (three booleans).
@@ -27,6 +27,15 @@ an unstated value)::
 * ``symmetry``: the six :class:`~httk.atomistic.models.structure.semantics.StructureSymmetry`
   fields; ``chemical_composition``: ``mode`` and ``amounts`` (objects with ``element``,
   ``amount``, ``precision``); ``last_modified``: ISO 8601 text with a UTC offset.
+* ``bonds``: the bond network (:attr:`~httk.atomistic.UnitcellStructure.bonds`), an object with
+  ``pairs`` (objects with ``site``, ``partner`` and ``operation``; an empty array states that
+  there are no bonds), ``shapes`` (one symbol or ``null`` per site), ``torsions`` (objects with
+  ``sites`` and ``operations``, four of each, ``symbol``, and ``angle`` and ``uncertainty`` as
+  JSON floats in degrees) and the provenance ``source``, ``shapes_source`` and
+  ``torsions_source`` (objects with ``description``, ``software``, ``version`` and ``uri``). Site
+  indices are 0-based integers below the number of sites, and an operation is a lattice
+  translation in its canonical ``x,y,z`` spelling (``"x,y,z"``, ``"x+1,y-1,z"``), the spelling
+  :meth:`~httk.atomistic.AffineOperation.to_xyz` gives.
 
 Exact numbers are strings in one canonical spelling, so the same structure state gives
 identical bytes. A *rational* is ``-?N`` or ``-?N/D`` in lowest terms with ``D > 1``
@@ -37,12 +46,14 @@ a squarefree ``1 < K <= 1000``, joined by their signs (``"1/2*sqrt(3)"``,
 
 The reader is a trust boundary, so its limits keep every accepted document cheap to build:
 a number string has at most 1024 characters (256 in ``cell``), another string at most 1024,
-a symmetry operation at most 64 and there are at most 192 of them, and a cell whose scale
-or basis determinant cancels to within ``2**-128`` of its own terms (an exact sign decision
-then takes time growing with the cancellation depth) is refused. The writer refuses the same.
+a symmetry or bond operation at most 64, there are at most 192 symmetry operations, 100000
+bonds and 25000 torsions, and a cell whose scale or basis determinant cancels to within
+``2**-128`` of its own terms (an exact sign decision then takes time growing with the
+cancellation depth) is refused. The writer refuses the same.
 """
 
 import datetime
+import functools
 import io
 import json
 import math
@@ -59,10 +70,12 @@ from httk.atomistic.models.cell.cell import Cell
 from httk.atomistic.models.sites.sites import Sites
 from httk.atomistic.models.species.species import Species
 from httk.atomistic.models.structure.backend import StructureBackend
+from httk.atomistic.models.structure.network import BondNetwork, BondSource, SiteBond, SiteTorsion
 from httk.atomistic.models.structure.semantics import StructureSymmetry, _stated_symmetry
 from httk.atomistic.models.structure.unitcell import UnitcellStructure
 from httk.atomistic.models.structure.unitcell_view import UnitcellStructureView
 from httk.atomistic.models.structure.view import StructureView
+from httk.atomistic.symmetry.affine_operation import AffineOperation
 
 FORMAT = "httk-structure"
 VERSION = 1
@@ -78,10 +91,16 @@ _MAX_SURD_TERMS = 4
 _MAX_OPERATIONS = 192
 _MAX_OPERATION_LENGTH = 64
 _SEPARATION_BITS = 128
+# Each bond costs about 70 microseconds to read and normalize, each torsion about 200 (four
+# operations), so the largest accepted network loads in seconds; real networks are far smaller.
+_MAX_BONDS = 100_000
+_MAX_TORSIONS = 25_000
 # ponytail: whole-document cap, read into memory at once; stream-parse if structures this large appear.
 _MAX_DOCUMENT_CHARACTERS = 64 * 1024 * 1024
 
 _RATIONAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:/[1-9][0-9]*)?")
+# A lattice translation in the one spelling AffineOperation.to_xyz gives it ("x,y,z", "x+1,y-2,z").
+_TRANSLATION = re.compile(r"x([+-][1-9][0-9]*)?,y([+-][1-9][0-9]*)?,z([+-][1-9][0-9]*)?")
 _SURD_TERM = re.compile(r"([+-]?)((?:0|[1-9][0-9]*)(?:/[1-9][0-9]*)?)(?:\*sqrt\(([1-9][0-9]{0,3})\))?")
 
 _TOP_KEYS = frozenset(
@@ -103,6 +122,7 @@ _TOP_KEYS = frozenset(
         "optimization_type",
         "immutable_id",
         "last_modified",
+        "bonds",
     }
 )
 _SPECIES_KEYS = frozenset(
@@ -129,6 +149,10 @@ _SYMMETRY_KEYS = (
     "wyckoff_positions",
 )
 _MOMENT_KINDS = frozenset({"collinear", "cartesian", "crystalaxis"})
+_BOND_KEYS = ("pairs", "shapes", "torsions", "source", "shapes_source", "torsions_source")
+_SOURCE_KEYS = ("description", "software", "version", "uri")
+_TORSION_KEYS = ("sites", "operations", "symbol", "angle", "uncertainty")
+_EYE = FracVector.eye((3, 3))
 
 
 # --------------------------------------------------------------------------- numbers
@@ -244,6 +268,23 @@ def _operation(value: object, field: str) -> str:
     return cast(str, value)
 
 
+@functools.lru_cache(maxsize=1024)
+def _translation(text: str) -> AffineOperation | None:
+    """Parse a canonical lattice translation, or return ``None``; networks repeat a few of them."""
+    match = _TRANSLATION.fullmatch(text)
+    return None if match is None else AffineOperation(_EYE, tuple(int(n or 0) for n in match.groups()))
+
+
+def _bond_operation(value: object, field: str) -> AffineOperation:
+    operation = _translation(value) if isinstance(value, str) and len(value) <= _MAX_OPERATION_LENGTH else None
+    if operation is None:
+        raise ValueError(
+            f"httk-structure {field} must be a lattice translation in canonical x,y,z form (as 'x+1,y,z-1') "
+            f"of at most {_MAX_OPERATION_LENGTH} characters"
+        )
+    return operation
+
+
 def _cell_surd(value: object, field: str) -> SurdScalar:
     return _surd(value, field, _MAX_CELL_NUMBER_LENGTH)
 
@@ -293,9 +334,10 @@ def _items_or_null[T](parse: Callable[[object, str], T]) -> Callable[[object, st
 def _decode_arguments(document: object) -> dict[str, Any]:
     """Validate a document and decode it into exact constructor arguments.
 
-    This checks every member's presence, type, shape and number spelling, but constructs no
-    domain objects: semantic consistency (which can be costly, e.g. space-group closure) is
-    left to the constructors called by :func:`_structure_from_document`.
+    This checks every member's presence, type, shape and number spelling (and that bond site
+    indices are in range), but constructs no domain objects beyond the parsed bond operations:
+    semantic consistency (which can be costly, e.g. space-group closure) is left to the
+    constructors called by :func:`_structure_from_document`.
     """
     top = _object(document, _TOP_KEYS, "document")
     if top["format"] != FORMAT:
@@ -324,6 +366,7 @@ def _decode_arguments(document: object) -> dict[str, Any]:
         "symmetry": _optional(_decode_symmetry, top["symmetry"], "symmetry"),
         "chemical_composition": _optional(_decode_composition, top["chemical_composition"], "chemical_composition"),
         "last_modified": _optional(_decode_timestamp, top["last_modified"], "last_modified"),
+        "bonds": _optional(lambda value, field: _decode_bonds(value, field, len(rows)), top["bonds"], "bonds"),
     }
     for name in ("chemical_formula_descriptive", "chemical_formula_hill", "optimization_type", "immutable_id"):
         arguments[name] = _optional(_string, top[name], name)
@@ -424,6 +467,63 @@ def _decode_composition(value: object, field: str) -> tuple[Any, ...]:
     )
 
 
+def _site_index(nsites: int) -> Callable[[object, str], int]:
+    def parse(value: object, field: str) -> int:
+        index = _integer(value, field)
+        if not 0 <= index < nsites:
+            raise ValueError(f"httk-structure {field} must be a site index in 0..{nsites - 1}, got {index}")
+        return index
+
+    return parse
+
+
+def _decode_source(value: object, field: str) -> dict[str, str | None]:
+    source = _object(value, _SOURCE_KEYS, field)
+    return {name: _optional(_string, source[name], f"{field}.{name}") for name in _SOURCE_KEYS}
+
+
+def _decode_bonds(value: object, field: str, nsites: int) -> dict[str, Any]:
+    bonds = _object(value, _BOND_KEYS, field)
+    index = _site_index(nsites)
+    _list(bonds["pairs"], f"{field}.pairs", limit=_MAX_BONDS)  # reject an oversized array before parsing
+    shapes = bonds["shapes"]
+    if shapes is not None:
+        _list(shapes, f"{field}.shapes", length=nsites)
+    decoded: dict[str, Any] = {
+        "pairs": _items(lambda item, place: _decode_pair(item, place, index), bonds["pairs"], f"{field}.pairs"),
+        "shapes": _optional_items(_items_or_null(_symbol), shapes, f"{field}.shapes"),
+        "torsions": _optional_items(
+            lambda item, place: _decode_torsion(item, place, index),
+            bonds["torsions"],
+            f"{field}.torsions",
+            _MAX_TORSIONS,
+        ),
+    }
+    for name in ("source", "shapes_source", "torsions_source"):
+        decoded[name] = _optional(_decode_source, bonds[name], f"{field}.{name}")
+    return decoded
+
+
+def _decode_pair(value: object, field: str, index: Callable[[object, str], int]) -> tuple[int, int, AffineOperation]:
+    pair = _object(value, ("site", "partner", "operation"), field)
+    return (
+        index(pair["site"], f"{field}.site"),
+        index(pair["partner"], f"{field}.partner"),
+        _bond_operation(pair["operation"], f"{field}.operation"),
+    )
+
+
+def _decode_torsion(value: object, field: str, index: Callable[[object, str], int]) -> dict[str, Any]:
+    torsion = _object(value, _TORSION_KEYS, field)
+    return {
+        "sites": _items(index, torsion["sites"], f"{field}.sites", 4),
+        "operations": _items(_bond_operation, torsion["operations"], f"{field}.operations", 4),
+        "symbol": _optional(_symbol, torsion["symbol"], f"{field}.symbol"),
+        "angle": _optional(_float, torsion["angle"], f"{field}.angle"),
+        "uncertainty": _optional(_float, torsion["uncertainty"], f"{field}.uncertainty"),
+    }
+
+
 def _decode_timestamp(value: object, field: str) -> datetime.datetime:
     text = _string(value, field)
     try:
@@ -499,7 +599,7 @@ def _build_structure(arguments: Mapping[str, Any]) -> UnitcellStructure:
         periodicity=arguments["periodicity"],
     )
     moments, assemblies = arguments["site_moments"], arguments["assemblies"]
-    symmetry, composition = arguments["symmetry"], arguments["chemical_composition"]
+    symmetry, composition, bonds = arguments["symmetry"], arguments["chemical_composition"], arguments["bonds"]
     return UnitcellStructure(
         cell,
         Sites(arguments["reduced_coords"], precision=arguments["sites_precision"]),
@@ -516,6 +616,21 @@ def _build_structure(arguments: Mapping[str, Any]) -> UnitcellStructure:
         immutable_id=arguments["immutable_id"],
         last_modified=arguments["last_modified"],
         charge=arguments["charge"],
+        bonds=None if bonds is None else _network(bonds),
+    )
+
+
+def _network(bonds: Mapping[str, Any]) -> BondNetwork:
+    torsions = bonds["torsions"]
+    sources = {
+        name: None if bonds[name] is None else BondSource(**bonds[name])
+        for name in ("source", "shapes_source", "torsions_source")
+    }
+    return BondNetwork(
+        tuple(SiteBond(*pair) for pair in bonds["pairs"]),
+        bonds["shapes"],
+        torsions=None if torsions is None else tuple(SiteTorsion(**torsion) for torsion in torsions),
+        **sources,
     )
 
 
@@ -530,6 +645,36 @@ def _optional_rationals(values: Any, field: str) -> list[str | None] | None:
     if values is None:
         return None
     return [None if value is None else _rational_text(value, field) for value in values]
+
+
+def _source_document(source: BondSource | None) -> dict[str, str | None] | None:
+    return None if source is None else {name: getattr(source, name) for name in _SOURCE_KEYS}
+
+
+def _bonds_document(network: BondNetwork | None) -> dict[str, Any] | None:
+    if network is None:
+        return None
+    return {
+        "pairs": [
+            {"site": bond.site, "partner": bond.partner, "operation": bond.operation.to_xyz()} for bond in network.pairs
+        ],
+        "shapes": None if network.shapes is None else list(network.shapes),
+        "torsions": None
+        if network.torsions is None
+        else [
+            {
+                "sites": list(torsion.sites),
+                "operations": [operation.to_xyz() for operation in torsion.operations],
+                "symbol": torsion.symbol,
+                "angle": torsion.angle,
+                "uncertainty": torsion.uncertainty,
+            }
+            for torsion in network.torsions
+        ],
+        "source": _source_document(network.source),
+        "shapes_source": _source_document(network.shapes_source),
+        "torsions_source": _source_document(network.torsions_source),
+    }
 
 
 def _structure_document(obj: Any) -> dict[str, Any]:
@@ -644,6 +789,7 @@ def _structure_document(obj: Any) -> dict[str, Any]:
         "optimization_type": structure.optimization_type,
         "immutable_id": structure.immutable_id,
         "last_modified": None if last_modified is None else last_modified.isoformat(),
+        "bonds": _bonds_document(structure.bonds),
     }
 
 

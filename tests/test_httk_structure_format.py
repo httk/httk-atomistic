@@ -13,7 +13,18 @@ from httk.core import SurdVector, load, save
 from httk.core.loading import load_source
 from httk.core.storage import content_id
 
-from httk.atomistic import Cell, Species, UnitcellStructure, UnitcellStructureView
+from httk.atomistic import (
+    AffineOperation,
+    BondNetwork,
+    BondSource,
+    Cell,
+    SiteBond,
+    SiteTorsion,
+    Species,
+    UnitcellStructure,
+    UnitcellStructureView,
+    distance_bonds,
+)
 from httk.atomistic.composition import Assembly, ChemicalComposition
 from httk.atomistic.io.httk_structure import read_httk_structure
 from httk.atomistic.models.moments.cartesian import CartesianSiteMoments
@@ -38,6 +49,26 @@ Direct
 """
 
 HALF_SQRT3 = SurdVector.from_radicand_map({3: Fraction(1, 2)})
+IDENTITY = AffineOperation("x,y,z")
+
+
+def _network() -> BondNetwork:
+    """A network over the three sites of ``_everything``, with shapes, torsions and all three sources."""
+    return BondNetwork(
+        (
+            SiteBond(0, 1, IDENTITY),
+            SiteBond(2, 0, AffineOperation("x+1,y,z-1")),
+            SiteBond(1, 2, AffineOperation("x,y-1,z")),
+        ),
+        ("L2", None, "A2"),
+        source=BondSource("bonds by hand", software="test", version="1"),
+        shapes_source=BondSource(description="shapes by hand"),
+        torsions=(
+            SiteTorsion((1, 0, 2, 1), (IDENTITY, IDENTITY, IDENTITY, AffineOperation("x,y,z+1")), "g", 61.25, 0.5),
+            SiteTorsion((0, 1, 2, 0), (IDENTITY, IDENTITY, IDENTITY, AffineOperation("x-1,y,z")), "-ac", -120.0),
+        ),
+        torsions_source=BondSource(uri="https://example.org/torsions"),
+    )
 
 
 def _round_trip(structure, tmp_path, name="structure.httkstruct"):
@@ -95,6 +126,7 @@ def _everything() -> UnitcellStructure:
             2026, 10, 20, 12, 30, 1, 123456, tzinfo=datetime.timezone(datetime.timedelta(hours=2))
         ),
         charge=Fraction(1, 2),
+        bonds=_network(),
     )
 
 
@@ -141,6 +173,46 @@ def test_every_structure_feature_round_trips(tmp_path):
     assert recovered.symmetry == structure.symmetry
     assert recovered.chemical_composition == structure.chemical_composition
     assert recovered.charge == Fraction(1, 2)
+    assert recovered.bonds == structure.bonds
+    assert recovered.bonds is not None and structure.bonds is not None
+    for name in ("source", "shapes_source", "torsions_source"):  # provenance: outside equality, still kept
+        assert getattr(recovered.bonds, name) == getattr(structure.bonds, name) is not None
+    assert [row.angle for row in recovered.bonds.torsions] == [row.angle for row in structure.bonds.torsions]
+    assert {row.uncertainty for row in recovered.bonds.torsions} == {0.5, None}
+
+
+def test_bond_network_round_trips(tmp_path):
+    cubic = UnitcellStructure(
+        [[4, 0, 0], [0, 4, 0], [0, 0, 4]],
+        [[0, 0, 0], [Fraction(1, 4), Fraction(1, 4), Fraction(1, 4)]],
+        species_at_sites=["Si", "C"],
+    )
+    bonded = distance_bonds(cubic)
+    assert bonded.bonds is not None and bonded.bonds.pairs
+    recovered, path = _round_trip(bonded, tmp_path)
+    assert recovered.bonds.source == bonded.bonds.source is not None
+    assert content_id(recovered) != content_id(cubic)
+    pairs = json.loads(path.read_text(encoding="ascii"))["bonds"]["pairs"]
+    assert pairs == [{"operation": "x,y,z", "partner": 1, "site": 0}]
+
+    known_unbonded, path = _round_trip(
+        UnitcellStructure(cubic.cell, cubic.sites, None, ["Si", "C"], bonds=()), tmp_path
+    )
+    assert known_unbonded.bonds == BondNetwork(())
+    assert json.loads(path.read_text(encoding="ascii"))["bonds"]["pairs"] == []
+    unknown, path = _round_trip(cubic, tmp_path)
+    assert unknown.bonds is None
+    assert json.loads(path.read_text(encoding="ascii"))["bonds"] is None
+
+
+def test_semantically_invalid_bonds_fail_in_the_constructors(tmp_path):
+    document = _document(tmp_path)
+    document["bonds"]["pairs"].append({"site": 1, "partner": 1, "operation": "x,y,z"})  # an atom bonded to itself
+    path = tmp_path / "bad.httkstruct"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    read_httk_structure(path)  # well-formed
+    with pytest.raises(ValueError, match="bonds an atom to itself"):
+        load(path)
 
 
 def test_moment_kinds_periodicity_and_molecular_flag_round_trip(tmp_path):
@@ -243,6 +315,37 @@ def _cell(document):
         (lambda d: d.update(last_modified="2026-10-20T12:30:01"), "UTC offset"),
         (lambda d: d["chemical_composition"].update(mode="partial"), "mode"),
         (lambda d: d.update(species={}), "array"),
+        # the bond network
+        (lambda d: d.pop("bonds"), "missing members"),
+        (lambda d: d["bonds"].pop("torsions_source"), "missing members"),
+        (lambda d: d["bonds"].update(order=[]), "unknown members"),
+        (lambda d: d["bonds"].update(pairs=None), "array"),
+        (lambda d: d["bonds"]["pairs"][0].update(site=3), r"bonds.pairs\[0\].site must be a site index in 0..2"),
+        (lambda d: d["bonds"]["pairs"][0].update(partner=-1), "site index"),
+        (lambda d: d["bonds"]["pairs"][0].update(partner=True), "integer"),
+        (lambda d: d["bonds"]["pairs"][0].update(partner="1"), "integer"),
+        (lambda d: d["bonds"]["pairs"][0].update(colour="red"), "unknown members"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="x+1/2,y,z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="x+0,y,z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="x+01,y,z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="+x,y,z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="x, y, z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="1+x,y,z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="-x,y,z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="y,x,z"), "lattice translation"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation="x+" + "1" * 70 + ",y,z"), "64 characters"),
+        (lambda d: d["bonds"]["pairs"][0].update(operation=[0, 0, 0]), "lattice translation"),
+        (lambda d: d["bonds"].update(pairs=[{}] * 100_001), "more than 100000 entries"),
+        (lambda d: d["bonds"].update(torsions=[{}] * 25_001), "more than 25000 entries"),
+        (lambda d: d["bonds"]["shapes"].pop(), "3 entries"),
+        (lambda d: d["bonds"]["shapes"].__setitem__(1, ""), "non-empty"),
+        (lambda d: d["bonds"]["torsions"][0]["sites"].pop(), "4 entries"),
+        (lambda d: d["bonds"]["torsions"][0]["sites"].__setitem__(3, 7), "site index"),
+        (lambda d: d["bonds"]["torsions"][0]["operations"].__setitem__(0, "x,y,z,1"), "lattice translation"),
+        (lambda d: d["bonds"]["torsions"][0].update(angle=60), "floating-point"),
+        (lambda d: d["bonds"]["torsions"][0].update(uncertainty="1/2"), "floating-point"),
+        (lambda d: d["bonds"]["source"].update(colour="red"), "unknown members"),
+        (lambda d: d["bonds"]["shapes_source"].update(uri=7), "string"),
     ],
 )
 def test_reader_rejects_malformed_documents(tmp_path, mutate, message):
