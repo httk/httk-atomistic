@@ -12,6 +12,9 @@ import fractions
 import pytest
 from httk.core import FracVector
 
+import httk.atomistic.entries.symmetry as symmetry_entries
+import httk.atomistic.models.structure.asu as asu_module
+import httk.atomistic.symmetry.spacegroup as spacegroup_module
 from httk.atomistic import (
     ASUStructure,
     SettingTransform,
@@ -116,12 +119,11 @@ def test_symbols_and_letters_describe_the_setting_the_structure_is_in() -> None:
     assert record["_httk_is_reference_setting"] is False
 
 
-def test_wyckoff_letters_are_translated_across_the_setting_boundary() -> None:
-    """Setting ``224:1`` permutes letters ``i`` and ``j``; nothing else in the tables does.
+def test_wyckoff_letters_are_translated_across_the_setting_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A structure written in ``224:1`` reports that setting's letters.
 
-    Reporting the stored standard-setting letter for a structure written in ``224:1`` would
-    name a different position, and nothing would complain — which is exactly why this is
-    tested rather than assumed.
+    The letters are mapped through the setting transform, not assumed equal; version 0.1.0 of
+    the tables exchanged ``i`` and ``j`` here, and the current tables keep them.
     """
     setting = Spacegroup.from_setting("224:1")
     standard = Spacegroup.standard(224)
@@ -135,8 +137,19 @@ def test_wyckoff_letters_are_translated_across_the_setting_boundary() -> None:
     record = _record(asu)
 
     reported = {symbol[-1] for symbol in record["wyckoff_positions"]}
-    assert reported == {"i"}, "standard-setting j is setting 224:1's i"
-    assert standard.wyckoff_position("j").free_count == setting.wyckoff_position("i").free_count
+    assert reported == {"j"}, "standard-setting j is setting 224:1's j"
+    assert standard.wyckoff_position("j").free_count == setting.wyckoff_position("j").free_count
+
+    # no tabulated setting permutes letters any more; a relabelled map must still be followed
+    cycle = {"h": "i", "i": "j", "j": "h"}
+
+    def relabelled_map(source: Spacegroup, target: Spacegroup) -> dict[str, str]:
+        return {position.letter: cycle.get(position.letter, position.letter) for position in source.wyckoff}
+
+    for module in (asu_module, symmetry_entries, spacegroup_module):  # every binding the record reads
+        monkeypatch.setattr(module, "wyckoff_letter_map", relabelled_map)
+    relabelled = {symbol[-1] for symbol in _record(asu)["wyckoff_positions"]}
+    assert relabelled == {"h"}, "the standard letter j is reported as the target's h, not i"
 
 
 def test_wyckoff_multiplicity_follows_the_setting_too() -> None:

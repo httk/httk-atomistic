@@ -8,6 +8,7 @@ symmetry operations rather than by a spot check that could pass by coincidence.
 """
 
 import fractions
+from typing import Any
 
 import pytest
 from httk.core import FracVector, SurdVector
@@ -321,21 +322,42 @@ def test_unknown_wyckoff_letter_raises() -> None:
 # --- Wyckoff letters across settings ---
 
 
-def test_wyckoff_letters_are_usually_but_not_always_preserved_across_settings() -> None:
-    """Setting ``224:1`` swaps letters ``i`` and ``j``; nothing else in the tables does.
+def test_wyckoff_letters_are_preserved_across_every_tabulated_setting() -> None:
+    """The computed letter map is the identity for every setting, ``224:1`` included.
 
-    Trusting a CIF's declared letter across a setting boundary is therefore wrong in a way
-    that raises no error, which is why the map is computed rather than assumed.
+    Version 0.1.0 of the tables exchanged ``i`` and ``j`` between ``224:1`` and the standard
+    setting; data-generators 0.2.0 transports the letters through the setting transforms.
     """
-    swapped = Spacegroup.from_setting("224:1")
-    mapping = wyckoff_letter_map(swapped.standard_setting(), swapped)
-    assert mapping["i"] == "j"
-    assert mapping["j"] == "i"
+    for record in data.spacegroup_settings():
+        target = Spacegroup.from_hall_entry(record["hall_entry"])
+        mapping = wyckoff_letter_map(target.standard_setting(), target)
+        assert mapping == {position.letter: position.letter for position in target.wyckoff}, record["setting_it_nc"]
 
-    for setting in ("15:c1", "48:1", "68:1", "142:1", "166:R", "227:1"):
-        target = Spacegroup.from_setting(setting)
-        identity_map = wyckoff_letter_map(target.standard_setting(), target)
-        assert all(source == mapped for source, mapped in identity_map.items()), setting
+
+# a direction-sensitive relabelling among 224's 24-fold one-parameter positions
+LETTER_CYCLE = {"h": "i", "i": "j", "j": "h"}
+
+
+def test_wyckoff_letter_map_follows_the_target_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The map is computed from the target's own table, so a relabelled table is followed.
+
+    No tabulated setting permutes letters any more, so the target's identification is relabelled
+    by a three-cycle; a map that assumed the identity, or ran backwards, would fail.
+    """
+    target = Spacegroup.from_setting("224:1")
+    identify = Spacegroup.identify_wyckoff
+
+    def relabelled(self: Spacegroup, coordinate: Any) -> Any:
+        found = identify(self, coordinate)
+        if found is None or self != target:
+            return found
+        position, parameters = found
+        return self.wyckoff_position(LETTER_CYCLE.get(position.letter, position.letter)), parameters
+
+    monkeypatch.setattr(Spacegroup, "identify_wyckoff", relabelled)
+    mapping = wyckoff_letter_map(target.standard_setting(), target)
+    assert {letter: mapping[letter] for letter in LETTER_CYCLE} == LETTER_CYCLE
+    assert all(mapping[letter] == letter for letter in mapping if letter not in LETTER_CYCLE)
 
 
 def test_wyckoff_letter_map_rejects_different_space_groups() -> None:

@@ -55,16 +55,26 @@ def test_221_to_123_is_exact_and_uses_the_first_table_entry() -> None:
     assert result.asu.transform.is_identity()
     assert result.multiplier == F(1)
     assert result.path == (subgroup_transforms(221, 123)[0],)
-    assert tuple(site.wyckoff for site in result.asu.wyckoff_sites) == ("a", "d", "e", "c")
+    assert tuple(site.wyckoff for site in result.asu.wyckoff_sites) == ("a", "d", "c", "e")
     assert same_crystal(parent, result.asu)
 
 
 def test_entry_affine_direction_is_child_to_parent() -> None:
-    transform = subgroup_transforms(15, 5)[0]
-    parent_point = transform.parent.wyckoff_position("a").representative.coordinate(())
-    child_point = transform.splittings["a"][0].operation.apply_wrapped(parent_point)
+    """The entry affine takes a split's child point back onto the parent point's orbit.
 
-    assert transform.operation.apply_wrapped(child_point) == parent_point
+    A split maps the parent's representative branch to the child's, which can be another branch
+    of the parent orbit than the starting point, so the round trip is checked on the orbit. The
+    inverse map leaves the orbit for a general point.
+    """
+    transform = subgroup_transforms(15, 5)[0]
+    position = transform.parent.wyckoff_position("f")
+    parent_point = FracVector(position.representative.coordinate(FracVector([F(1, 7), F(2, 11), F(3, 13)])))
+    orbit = {operation.apply_wrapped(parent_point) for operation in transform.parent.symmetry_operations}
+
+    for split in transform.splittings["f"]:
+        child_point = split.operation.apply_wrapped(parent_point)
+        assert transform.operation.apply_wrapped(child_point) in orbit
+        assert transform.operation.inverse().apply_wrapped(child_point) not in orbit
 
 
 def test_15_to_2_maps_free_parameters_exactly_in_a_smaller_cell() -> None:

@@ -258,15 +258,17 @@ def test_a_translation_a_symmetry_code_cannot_hold_raises(tmp_path: Path) -> Non
         save(structure._with_bonds(BondNetwork((), torsions=(far,))), tmp_path / "far.cif")
 
 
-# sha256 of the CIF text these structures wrote before torsions were written to CIF
+# sha256 of the CIF text these structures wrote before torsions were written to CIF; the two rutile
+# ASU digests were renewed when data-generators 0.2.0 reordered P4_2/mnm's operations, which moves
+# the symmetry-operation loop and a bond's symmetry code and changes nothing else
 UNCHANGED = {
     "rutile with bonds, shapes and sources": (
         _rutile,
-        "aa182a778b0aed93eed6b8cd98b48c1448407fb1d2c900973dcb4e8705809fa0",
+        "49b3013865e642fac0329452da606cf633aa8119e507b38ae81ecfc0b5343368",
     ),
     "rutile without a network": (
         lambda: _rutile()._with_bonds(None),
-        "e747e11189a23d3f6f13ad22a164ef0ee9e56300bb85d6dc64b633f9bc2c208b",
+        "c13c406a67e0603ee2a5096894acdf861a3803f47cecf56ba332f4a605da60d0",
     ),
     "rutile unit cell with bonds and shapes": (
         _bonded_rutile_cell,

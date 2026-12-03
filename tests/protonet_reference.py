@@ -804,7 +804,7 @@ def canonical_net(it_number, sites, rows, class_order="formula", hand=1, shapes=
 
 
 # ---------------------------------------------------------------------------------------------
-# notation:   8I~1.2_9SS4~3.4_10~1.2.3.4@4
+# notation:   8I~1.2_9SS4~3.4_10~1.2.3.4@3
 #
 #   net     = group { "_" group }
 #   group   = site [ shape ] [ "~" target { "." target } ]      at least one of shape and "~"

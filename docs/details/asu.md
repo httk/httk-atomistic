@@ -791,9 +791,9 @@ symmetry-operation grammar does not allow; they are served as they are, in the g
 `_httk_bonds`.
 
 The symbols and Wyckoff letters describe **the setting the structure is written in**, as
-OPTIMADE requires. Setting `224:1` therefore stores and serves its own letter `i`, not the
-standard setting's corresponding `j`; rhombohedral settings likewise retain their local
-multiplicities.
+OPTIMADE requires. The letters are mapped from the standard setting through the setting
+transform rather than assumed equal. In the vendored tables every setting keeps the standard
+letters, but rhombohedral settings retain their local multiplicities.
 
 For what OPTIMADE does not standardise — which setting, and the change of basis to it —
 httk serves six provider-specific properties whose definitions are taken verbatim from

@@ -123,7 +123,7 @@ def test_an_asu_round_trips_its_bonds_shapes_and_sources(tmp_path: Path, caplog:
     original = _rutile()
     path = _saved(original, tmp_path)
     text = path.read_text(encoding="utf-8")
-    assert "_space_group_symop_id" in text and "Ti O . 3_555 1.98025" in text
+    assert "_space_group_symop_id" in text and "Ti O . 4_555 1.98025" in text
     assert "_httk_shapes_source_software manual" in text.replace("'", "")
     _assert_same_domain(_quietly_loaded(path, caplog), original)
     _assert_same_network(CIFStructure.from_cif(path).resolve().bonds, original.bonds)  # the lossless route

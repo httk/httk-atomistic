@@ -29,8 +29,8 @@ from httk.atomistic.models.prototype.notation import (
 from httk.atomistic.symmetry.protonet import _tables
 
 BARE = "A4B2CD_oP32_34_4c_abc_ab_c"
-NET = "8~1.2_9~3.4_10~1.2.3.4@4"  # the frame with default shapes (S A2, Ag and Sb T4)
-KS_NET = "5~1.2.3.4_7~1.1@3.2.2@4@554.3@3.4.4@3@554_6~1@3.2.3@2_1~8.10_2~8@1@556.10@1@556_3~9@2.10@3@545_4~9@4.10@3@545"
+NET = "8~1.2_9~3.4_10~1.2.3.4@3"  # the frame with default shapes (S A2, Ag and Sb T4)
+KS_NET = "5~1.2.3.4_7~1.1@3.2.2@4@554.3@3.4.4@3@554_6~1.2@4@554.3@3@554_1~8.10_2~8@1@556.10@1@556_3~9@3@545.10@3@545_4~9@1@556.10@3@545"
 ROWS = [(i, j, 1, 0, 0, 0) for i, j in ((1, 8), (1, 10), (2, 8), (2, 10), (3, 9), (3, 10), (4, 9))] + [
     (4, 10, 3, 0, 0, 0)
 ]
@@ -72,7 +72,7 @@ def test_k2agsbs4_labels_and_prefix_nesting() -> None:
         "AB_cF8_225_a_b__1~2",
         "AB_cF8_225_a_b__1~2:Cl-Na",
         "A_cF8_227_a__1~1@14@654",
-        "AB_hP4_186_b_b__1~2.2@2:S-Zn",
+        "AB_hP4_186_b_b__1~2.2@8:S-Zn",
         "A_cP1_221_a__",
         "AB_cF8_225_a_b__:Cl-Na",
         "A_oP8_47_A__",
@@ -87,13 +87,13 @@ def test_parse_render_round_trip(text: str) -> None:
 
 def test_tied_classes_take_the_d3_order() -> None:
     # wurtzite's net is symmetric in its two classes on b, so the smallest name tuple orders them
-    rows = [(1, 2, 1, 0, 0, 0), (1, 2, 2, 0, 0, 0)]
+    rows = [(1, 2, 1, 0, 0, 0), (1, 2, 8, 0, 0, 0)]
     value = Protonetstructure(186, [("b", _sp("Zn")), ("b", _sp("S"))], rows, ("T4", "T4"))
     assert [o.species.name for o in value.occupations] == ["S", "Zn"]
-    assert value == parse_protonetstructure_label("AB_hP4_186_b_b__1~2.2@2:S-Zn")
+    assert value == parse_protonetstructure_label("AB_hP4_186_b_b__1~2.2@8:S-Zn")
     # the same for NaCl, whose a and b are exchanged by an origin shift
     assert str(Protonetstructure(225, [("a", _sp("Na")), ("b", _sp("Cl"))]).label) == "AB_cF8_225_a_b__:Cl-Na"
-    for text in ("AB_hP4_186_b_b__1~2.2@2:Zn-S", "AB_cF8_225_a_b__:Na-Cl"):
+    for text in ("AB_hP4_186_b_b__1~2.2@8:Zn-S", "AB_cF8_225_a_b__:Na-Cl"):
         with pytest.raises(ValueError, match="not a canonical"):
             parse_protonetstructure_label(text)
 
@@ -102,7 +102,7 @@ def _respelled(rows: list[tuple[int, ...]]) -> list[tuple[int, int, int, int, in
     """The K2AgSbS4 net spelled with S sites 1 and 3 exchanged and other reference atoms on 9 and 10."""
     tables = _tables(34)
     number = {1: 3, 3: 1}
-    gauge = {9: (1, 0, 1, 0), 10: (2, 1, 0, -1)}  # new reference atom = this element applied to the old
+    gauge = {9: (1, 1, 0, 0), 10: (2, 1, 0, -1)}  # new reference atom = this element applied to the old
     out = []
     for i, j, k, *n in rows:
         g = (k - 1, *n)

@@ -20,7 +20,7 @@ from httk.atomistic.symmetry.protonet import _canonical_net, _tables
 from httk.atomistic.symmetry.shapes import _bond_counts, _site_shapes
 
 K2AGSBS4 = "A4B2CD_oP32_34_4c_abc_ab_c"
-FRAME = "8I~1.2_9SS4~3.4_10~1.2.3.4@4"  # S A2 (the default), Ag I and SS4, Sb T4
+FRAME = "8I~1.2_9SS4~3.4_10~1.2.3.4@3"  # S A2 (the default), Ag I and SS4, Sb T4
 FRAME_SHAPES = ("A2",) * 4 + (None,) * 3 + ("I", "SS4", "T4")
 ONE = AffineOperation.identity()
 
@@ -329,7 +329,8 @@ def test_random_nets_with_shapes_match_the_oracle(it: int) -> None:
 # ---------------------------------------------------------------------------------------------
 # name -> (canonical net, the brief's B8 net); the exact minimum differs from the brief's prototype,
 # which kept one numbering and its first tied realisation, in two cases (design note section 8):
-# K2AgSbS4's last code is @4 (not @4@554), and diopside's 6~ group takes @2@545 (and 4~ then 2@5).
+# K2AgSbS4's last code is @3 (the brief's @4@554 was counted from the representatives of symmetry
+# data 0.1.0), and diopside's 6~ group takes @2@545 (and 4~ then 2@5).
 # The brief's nets are written with the present defaults (diopside's DD8 Ca site, once written, is now the default).
 B8: dict[str, tuple[str, str]] = {
     "AlCl3": ("A3B_mC16_12_ij_g__3~1.2.2@4:Cl-Al", "3~1.2.2@4"),

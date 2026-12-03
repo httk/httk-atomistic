@@ -72,7 +72,10 @@ def test_every_tabulated_setting_is_its_standard_hall_symbol_with_its_change_of_
     """Standard Hall symbol + the setting's tabulated transform as a suffix names that setting.
 
     Pure origin shifts in twelfths are written in the shorthand. The seven rhombohedral-axes
-    transforms (``det == 3``) change the cell and are refused.
+    transforms (``det == 3``) change the cell and are refused. The ``ba-c`` settings of 67, 73
+    and 74 and ``2ba-c`` of 68 describe the same group as an origin shift of the standard, but
+    the tables publish the axis permutation ``y,x,-z`` that International Tables names, so they
+    are explicit.
     """
     shorthand = explicit = refused = 0
     for record in data.spacegroup_settings():
@@ -93,7 +96,7 @@ def test_every_tabulated_setting_is_its_standard_hall_symbol_with_its_change_of_
             suffix = change.to_xyz()
             explicit += 1
         assert hall_setting(f"{standard['hall']} ({suffix})") is record, record["hall"]
-    assert (shorthand, explicit, refused) == (23, 267, 7)
+    assert (shorthand, explicit, refused) == (19, 271, 7)
 
 
 def test_whitespace_is_normalized_before_the_table_lookup() -> None:

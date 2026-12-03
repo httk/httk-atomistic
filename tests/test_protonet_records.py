@@ -170,7 +170,7 @@ FORM_VERSIONS = {"label": _LABEL_FORM_VERSION, "refined": _REFINED_FORM_VERSION,
 def test_records_carry_their_family_canonical_form_version(build, from_record, family) -> None:
     version = FORM_VERSIONS[family]
     record = build()
-    assert record.canonical_form == version == {"label": 4, "refined": 9, "net": 12}[family]
+    assert record.canonical_form == version == {"label": 4, "refined": 9, "net": 13}[family]
     assert type(record).__httk_project__(from_record(record))["canonical_form"] == version
     type(record).__httk_validate__(record)
     with pytest.raises(TypeError, match="canonical_form must be an integer"):
@@ -225,7 +225,7 @@ def test_records_store_every_shape_and_validate_them() -> None:
     record = _protonettype_record_from_value(value)
     assert record.shapes == ("A2",) * 4 + ("",) * 3 + ("I", "SS4", "T4")  # defaults included
     assert _protonettype_from_record(record) == value and record.label == str(value.label)
-    assert record.label.endswith("__8I~1.2_9SS4~3.4_10~1.2.3.4@4")
+    assert record.label.endswith("__8I~1.2_9SS4~3.4_10~1.2.3.4@3")
     ProtonettypeRecord.__httk_validate__(record)
     assert content_id(record) != content_id(_protonettype_record_from_value(_anon()))  # T4 on both Ag sites
     with pytest.raises(ValueError, match="site 8"):
@@ -321,6 +321,6 @@ def _check_reopened(store: Any, saved: list[Any]) -> None:
         assert searcher.count() == count
     search = store.searcher()
     v = search.variable(ProtonettypeRecord)
-    search.add(v.net.operation == 4)  # child-record chaining reaches the bond rows
+    search.add(v.net.operation == 3)  # child-record chaining reaches the bond rows
     labels = sorted(row.v.label for row in search.results(v=v))
     assert labels == sorted(str(value.label) for value in (_anon(), _anon(shapes=SHAPED)))

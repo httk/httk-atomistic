@@ -1720,14 +1720,14 @@ def test_repair_compares_declared_letters_in_the_cif_setting(tmp_path: Path, cap
         (10, 10, 10, 90, 90, 120),
         [("X1", "X", ("0.75000", "0.39286", "0.10714"), "1")],
         name="SettingLocalLetter",
-        wyckoff_labels=["i"],
+        wyckoff_labels=["j"],
     )
 
     strict = load(str(path))
     with caplog.at_level("WARNING", logger="httk.atomistic.cif_structures"):
         corrected = load(str(path), repair=True)
 
-    assert [(site.wyckoff, site.species) for site in strict.wyckoff_sites] == [("i", "X")]
+    assert [(site.wyckoff, site.species) for site in strict.wyckoff_sites] == [("j", "X")]
     assert strict.setting().setting == "224:1"
     assert corrected == strict
     assert len(UnitcellStructureView(corrected).sites) == 24

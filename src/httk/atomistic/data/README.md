@@ -17,19 +17,20 @@ the wheel and sdist as package data.
 
 | File | Size | Contents |
 | --- | --- | --- |
-| `symmetry_basics.json.gz` | 621 KB | 527 space-group **setting** records (230 reference settings) + 32 point groups |
+| `symmetry_basics.json.gz` | 654 KB | 527 space-group **setting** records (230 reference settings) + 32 point groups |
 | `spacegroup_setting_transforms.json.gz` | 13 KB | change-of-basis operation from each setting to its IT standard setting, for all 527 |
-| `baernighausen_std.json.gz` | 316 KB | per-IT-number Bärnighausen subgroup transformations, for all 230 |
+| `baernighausen_std.json.gz` | 384 KB | per-IT-number Bärnighausen transformations, one per conjugacy class of maximal subgroups, for all 230 |
 | `continuous_euclidean_normalizer_std.json.gz` | 3 KB | per-IT-number continuous-normalizer bases, for all 230 |
-| `affine_normalizer_cosets.json.gz` | 51 KB | affine-normalizer cosets for all 527 Hall entries |
-| `isomorphic_subgroups_std.json.gz` | 403 KB | per-IT-number same-setting isomorphic subgroup transforms (indices up to 9), for all 230 |
+| `affine_normalizer_cosets.json.gz` | 56 KB | affine-normalizer cosets for all 527 Hall entries |
+| `isomorphic_subgroups_std.json.gz` | 535 KB | per-IT-number same-setting isomorphic subgroup transforms (indices up to 9), for all 230 |
 
-The split-affine records map parent standard-setting coordinates directly to child
-standard-setting coordinates, as pinned by `tests/test_subgroups.py`.
 For an entry `affine_transformation` with matrix `M`, the basis convention is
 `B_child = M.T @ B_parent`. The full entry affine map is child-to-parent,
-`f_parent = f_child @ M.T + v`; the inverse matrix is the parent-to-child coordinate
-basis change used by the split operations.
+`f_parent = f_child @ M.T + v`. A split's `affine` takes a point on the parent position's
+representative (`first_orbit`) branch, in parent coordinates, to a point on the child
+position's representative branch, in child coordinates. It is the inverse of the entry map
+composed with an operation of the parent group, so a round trip lands on the parent orbit,
+not necessarily on the starting point, as pinned by `tests/test_subgroup_representation.py`.
 
 ## What is in `symmetry_basics.json.gz`
 
@@ -56,9 +57,10 @@ Two field-choice traps, both of which fail **silently**:
 - Use `symops` and `orbit`, not `symops_mod_centering` and `orbit_mod_centering`. The
   latter are the centering-factored forms; mixing the two in a set comparison misreports
   every centred group.
-- `orbit[0]` follows `first_orbit`, which differs from `first_orbit_ita` in 180 of the
+- `orbit[0]` follows `first_orbit`, which differs from `first_orbit_ita` in 608 of the
   3440 Wyckoff entries. Both describe the same orbit, but only `first_orbit_ita` matches
-  what International Tables prints.
+  what International Tables prints; `first_orbit` is the branch that meets the asymmetric
+  unit on an open set of its parameters.
 
 ## Setting transforms and subgroup datasets
 
@@ -83,8 +85,8 @@ copy or normalize their exact values.
 
 ## Provenance and license
 
-Source repository: <https://github.com/httk/data-generator>. Each file preserves its
-upstream JSON-LD attribution and provenance header; all six are version `0.1.0` and
+Source repository: <https://github.com/httk/data-generators>. Each file preserves its
+upstream JSON-LD attribution and provenance header; all six are version `0.2.0` and
 licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
 See the adjacent [`LICENSE`](./LICENSE) for the required attribution. This differs from
 the httk source code, which is AGPL — see the repository root.
@@ -100,3 +102,8 @@ release should be adopted, copy the six canonical `.json.gz` files from the upst
 version and attribution headers), update the table and version above, and re-run
 `tests/test_symmetry_data.py`, which asserts the record counts and structural
 invariants documented above.
+
+A refresh can change which orbit branch is a position's representative (`first_orbit`).
+Stored bond operations, retained domain representatives and protonet codes are counted from
+it, so structure records written under the previous tables must be rebuilt rather than read,
+and a changed protonet code needs a net form version bump.

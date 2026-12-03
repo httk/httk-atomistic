@@ -294,16 +294,13 @@ class Spacegroup:
 def wyckoff_letter_map(standard: Spacegroup, target: Spacegroup) -> dict[str, str]:
     """Map standard-setting Wyckoff letters to their names in another setting.
 
-    Almost always the identity — but not always, and the exception is silent. Across all
-    3210 non-reference ``(setting, letter)`` pairs in the vendored tables, exactly one
-    setting permutes letters: in ``224:1`` the standard setting's ``j`` is that setting's
-    ``i`` and vice versa. So a CIF that declares site ``24i`` in setting ``224:1`` does
-    *not* mean standard-setting letter ``i``, and taking the letter at face value across
-    a setting boundary produces the wrong structure with no error.
-
-    Computed rather than hard-coded, so it survives a data refresh: each standard position
-    is evaluated at generic parameters, mapped through the setting transform, and
-    identified in the target's own Wyckoff table.
+    For every setting in the vendored tables this is the identity: upstream data-generators
+    transports the letters through the published setting transforms. (Version 0.1.0 of the
+    tables still exchanged ``i`` and ``j`` between ``224:1`` and the standard setting.) The map
+    is computed rather than assumed, so that a letter declared in one setting is never read
+    in another whatever the tables say: each standard position is evaluated at generic
+    parameters, mapped through the setting transform, and identified in the target's own
+    Wyckoff table.
 
     :param standard: The IT standard setting whose letters are being mapped.
     :param target: The setting receiving the mapped letters.

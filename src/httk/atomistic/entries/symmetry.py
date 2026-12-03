@@ -159,10 +159,10 @@ def _wyckoff_symbols(asu: FundamentalDomainStructure, setting: Any) -> list[str]
     """One Wyckoff symbol per directly represented domain site.
 
     The symbols name positions of the setting the structure is *written in*, as OPTIMADE
-    requires, not of the standard setting the ASU stores them against. One difference bites
-    silently: the letters themselves are permuted for setting ``224:1``
-    (standard ``j`` is that setting's ``i`` and vice versa). The multiplicity is used only
-    to repeat each letter for the expanded sites; OPTIMADE receives the bare letter.
+    requires, not of the standard setting the ASU stores them against. The letters are
+    mapped through :func:`~httk.atomistic.symmetry.spacegroup.wyckoff_letter_map`, which is
+    the identity for every tabulated setting but is not assumed to be. The multiplicity is
+    used only to repeat each letter for the expanded sites; OPTIMADE receives the bare letter.
     """
     letters = (
         {position.letter: position.letter for position in setting.wyckoff}

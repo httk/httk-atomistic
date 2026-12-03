@@ -3,7 +3,6 @@
 import math
 import pickle
 from fractions import Fraction
-from typing import Any
 
 import pytest
 from httk.core import FracVector, SurdVector
@@ -105,7 +104,13 @@ def test_represent_like_recovers_a_normalizer_coset_image() -> None:
     )
 
 
-def test_non_involutory_normalizer_transforms_the_cell_once() -> None:
+def test_non_involutory_normalizer_transforms_the_cell_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A coset witness whose matrix is not its own inverse transforms the cell once, not twice.
+
+    The tabulated witnesses of data-generators 0.2.0 that fit their group's crystal system are all
+    involutory, so the table no longer reaches this path. The witness here is a valid member of a
+    P3 affine-normalizer coset (the one 0.1.0 listed); it stands in for the table.
+    """
     species = Species(name="site", chemical_symbols=("C",), concentration=(1,))
     source = ASUStructure(
         Cell(((5, 0, 0), (0, 6, 0), (0, 0, 7))),
@@ -113,15 +118,19 @@ def test_non_involutory_normalizer_transforms_the_cell_once() -> None:
         [WyckoffSite("d", FracVector([F(1, 7), F(2, 11), F(3, 13)]), "site")],
         [species],
     )
-
-    def non_involutory(candidate: dict[str, Any]) -> bool:
-        candidate_operation = AffineOperation.from_record(candidate)
-        return candidate_operation.matrix * candidate_operation.matrix != FracVector.eye((3, 3))
-
-    coset = next(
-        candidate
-        for candidate in data.affine_normalizer_coset_record(source.spacegroup.hall_entry)["affine_normalizer_cosets"]
-        if non_involutory(candidate)
+    coset = {
+        "compatible_systems": ["trigonal", "hexagonal"],
+        "affine_transformation": {
+            "matrix": [["-1", "1", "0"], ["-1", "0", "0"], ["0", "0", "-1"]],
+            "vector": ["1/3", "2/3", "0"],
+        },
+    }
+    operation = AffineOperation.from_record(coset)
+    assert operation.matrix * operation.matrix != FracVector.eye((3, 3))
+    monkeypatch.setattr(
+        data,
+        "affine_normalizer_coset_record",
+        lambda hall_entry: {"hall_entry": hall_entry, "affine_normalizer_cosets": [coset]},
     )
     reference = _apply_normalizer(source, coset)
     assert reference is not None

@@ -978,22 +978,22 @@ Identity-pinned workflows can keep using the explicit legacy functions.
 
 ## Reproducibility pins
 
-Independent exact reproduction requires these packaged version `0.1.0` gzip
+Independent exact reproduction requires these packaged version `0.2.0` gzip
 members byte for byte:
 
 | File | SHA-256 | Generator commit |
 | --- | --- | --- |
-| `symmetry_basics.json.gz` | `98ce57f5c0a592705c0168c4378a307428d8b65915930af2850d0978cbeaa908` | `66bd7246630c580689bd7e31fa04641146564d5d` |
-| `spacegroup_setting_transforms.json.gz` | `e0f26de161d8f1c25aa0eaefbaaa4b8361ecdf55f183a3b67e39ef8af2cca55a` | `3eee0dc59f9bce6f8a704ac06be6d887e6550acc` |
-| `baernighausen_std.json.gz` | `998ebbb04ba166fb53425d8ad191b555cdc507c4a08d74e8b88501f7b37cede1` | `3eee0dc59f9bce6f8a704ac06be6d887e6550acc` |
-| `continuous_euclidean_normalizer_std.json.gz` | `dc8a1dfb16b685d72dec7751df1876daf7a19321c251eb86b97944cd00bbf721` | `3eee0dc59f9bce6f8a704ac06be6d887e6550acc` |
-| `affine_normalizer_cosets.json.gz` | `d75d4cc8ae0a4975e6547ce570bff17abc41ef0cda7c1ad50cc0cf2b7c1ead44` | `d658b5161de1fb6ec20480079d2d007311c59662` |
-| `isomorphic_subgroups_std.json.gz` | `0e9942d43828935c5bc43ab0fa89b5eb163fc9e387da3b7e51846eaffe875efe` | `3eee0dc59f9bce6f8a704ac06be6d887e6550acc` |
+| `symmetry_basics.json.gz` | `e53fab1141b3124fc786f76dfa53d7424a7253f76d56698765c74fd17031e5f5` | `6cc821138f6a5ae94e0ada8729beade70b6e35d1` |
+| `spacegroup_setting_transforms.json.gz` | `0e798b5b5d69e98d2a69ea2dd7cf7e3b83d2ffedc9492ba94fe5a26754ff8bfc` | `6cc821138f6a5ae94e0ada8729beade70b6e35d1` |
+| `baernighausen_std.json.gz` | `f9623a1c0d89a1a79a9726821d7cb02663d00805a43fec6757251abcca222ec2` | `6cc821138f6a5ae94e0ada8729beade70b6e35d1` |
+| `continuous_euclidean_normalizer_std.json.gz` | `3b49b342252d4c1b6b775202021965a1b8766b784c0d4ae4f9b8740426f47d12` | `6cc821138f6a5ae94e0ada8729beade70b6e35d1` |
+| `affine_normalizer_cosets.json.gz` | `37f84401914b96aa7fef2c25648cdfea5e4543ed94d45d48a9cbe8908f14b0fe` | `6cc821138f6a5ae94e0ada8729beade70b6e35d1` |
+| `isomorphic_subgroups_std.json.gz` | `0074b4d9f23f5b4aa3114aac0c17dda85944a82983779b864197dfa798b22ba1` | `6cc821138f6a5ae94e0ada8729beade70b6e35d1` |
 
 The basics contain 527 Hall settings, 230 standard settings, and 3,440 Wyckoff
 positions. Use the full stored symmetry operations and full stored orbits;
 `mod_centering` subsets are not interchangeable. Preserve JSON array order. In
-180 positions the first stored orbit branch differs from the ITA display branch,
+608 positions the first stored orbit branch differs from the ITA display branch,
 so replacing `orbit[0]` with `first_orbit_ita` changes results.
 
 Measured recognition was pinned against spglib 2.7.0. Reproduce its dataset and
