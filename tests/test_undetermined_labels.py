@@ -392,6 +392,8 @@ def test_a_large_molecule_over_a_short_budget_gets_its_bare_label_with_an_undete
     # search takes about 0.3 s with cold caches, the warm bare part about 10 ms; it finishes within the
     # default budget. Real deadlines below the measured search time: every result is one of the valid
     # forms, and a budget the bare part meets but the net search does not gives the bare label with __X.
+    # A search that does finish gives the canonical label, not determined.label: the file puts Cu on 'b',
+    # which the canonical choice moves to the equivalent 'a'.
     path = str(FIXTURES / "cod" / "7218683.cif")
     loaded = load_structure(path)
     assert loaded is not None
@@ -407,7 +409,7 @@ def test_a_large_molecule_over_a_short_budget_gets_its_bare_label_with_an_undete
     expected = bare.replace(":", "__X:")
     _clear_net_caches()
     start = time.perf_counter()
-    classification.canonical_protonetstructure(determined, timeout=None)
+    canonical = str(classification.canonical_protonetstructure(determined, timeout=None).label)
     search = time.perf_counter() - start
     budgets = [search / 2**k for k in range(1, 8)]
     for source in (determined, str(determined.label)):  # a value, and its label string read without a search
@@ -415,7 +417,7 @@ def test_a_large_molecule_over_a_short_budget_gets_its_bare_label_with_an_undete
         for budget in budgets:
             _clear_net_caches()
             result = str(classification.canonical_protonetstructure(source, timeout=budget).label)
-            assert result in {str(determined.label), expected, "A18B18C2D2E2F_mP86_14_X__X:C-H-Br-N-O-Cu"}
+            assert result in {canonical, expected, "A18B18C2D2E2F_mP86_14_X__X:C-H-Br-N-O-Cu"}
             seen.add(result)
         assert expected in seen
     seen = set()
