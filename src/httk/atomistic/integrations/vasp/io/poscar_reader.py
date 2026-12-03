@@ -123,7 +123,8 @@ def read_poscar(source: Any, *, precision: float | None = None) -> dict[str, Any
     full double precision, so the digit-derived precision is unrealistically tight
     (~machine epsilon) and yields a symmetry tolerance that makes spglib reject nearly
     every candidate; pass a realistic value (e.g. ``5e-4``) for such files. When
-    ``precision`` is ``None`` a recommendation warning is emitted.
+    ``precision`` is ``None``, building a structure from the mapping emits a recommendation
+    warning; reading alone (``load(path, raw=True)``) does not.
 
     The structure builder reads every scale, basis and coordinate token exactly as written
     (``3.567`` is ``3567/1000``); the precision metadata only records how many digits were
@@ -132,27 +133,30 @@ def read_poscar(source: Any, *, precision: float | None = None) -> dict[str, Any
 
     :param source: POSCAR/CONTCAR filename, text stream, or iterable of source lines.
     :param precision: Cartesian coordinate precision as a length in Å, or ``None`` to keep
-        the digit-derived behavior (and emit a recommendation warning). Must be a finite
-        number greater than zero when given.
+        the digit-derived behavior (and a recommendation warning when a structure is built).
+        Must be a finite number greater than zero when given.
     :return: The neutral mapping, including the original text in ``raw`` when available,
         and ``precision_override`` (the passed value or ``None``).
     :raises ValueError: If the input is malformed or ``precision`` is not a finite number
         greater than zero.
     """
     _check_load_precision(precision, "read_poscar")
-    if precision is None:
-        logger.warning(
-            "when reading VASP POSCAR/CONTCAR files it is recommended to pass a value for precision "
-            "(e.g. load(path, precision=5e-4)); without it the coordinate precision is inferred from the "
-            "number of digits written, which for full-precision CONTCAR output yields an unrealistically "
-            "tight symmetry tolerance.",
-            extra={"context": "poscar"},
-        )
     with source_lines(source, preserve_path=True, capture_stream=True) as (lines, raw):
         data = _read_poscar(iter(lines))
     data["precision_override"] = precision
     data["raw"] = raw
     return data
+
+
+def _warn_without_precision() -> None:
+    """Recommend an explicit precision; called when a structure is built from a POSCAR read without one."""
+    logger.warning(
+        "when reading VASP POSCAR/CONTCAR files it is recommended to pass a value for precision "
+        "(e.g. load(path, precision=5e-4)); without it the coordinate precision is inferred from the "
+        "number of digits written, which for full-precision CONTCAR output yields an unrealistically "
+        "tight symmetry tolerance.",
+        extra={"context": "poscar"},
+    )
 
 
 def _read_poscar(lines: Iterator[str]) -> dict[str, Any]:

@@ -1,5 +1,6 @@
 """Tests for the ``httk symmetry`` command-line interface."""
 
+import argparse
 import subprocess
 import sys
 from fractions import Fraction
@@ -9,7 +10,7 @@ import pytest
 from httk.core import CLIContext, FracVector, load, save
 
 from httk.atomistic import ASUStructure, Cell, Sites, Species, SymopsStructure, WyckoffSite
-from httk.atomistic.cli import _asu_for_info, command
+from httk.atomistic.cli import _asu_for_info, build_parser, command
 from httk.atomistic.symmetry.canonical import canonicalize
 
 
@@ -350,6 +351,14 @@ def test_exact_on_unitcell_errors(poscar: Path, capsys) -> None:
 def test_no_subcommand_prints_help(capsys) -> None:
     assert _run([]) == 0
     assert "Inspect and canonicalize" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("verb", ["info", "canonicalize", "supergroups", "represent"])
+def test_every_argument_has_a_help_string(verb: str) -> None:
+    parser = build_parser("httk symmetry")
+    subparsers = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+    for action in subparsers.choices[verb]._actions:
+        assert action.help, f"{verb} {action.dest} has no help string"
 
 
 def test_end_to_end_registration_smoke(cif: Path) -> None:

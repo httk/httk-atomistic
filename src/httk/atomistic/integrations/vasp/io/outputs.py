@@ -37,8 +37,8 @@ class VASPOutputs:
     :param directory: Filesystem directory containing VASP output files.
     :param precision: Cartesian coordinate precision in Å propagated to the POSCAR/CONTCAR
         reads (see :func:`~httk.atomistic.integrations.vasp.io.read_poscar`). ``None`` (the
-        default) keeps the digit-derived precision and, on first ``poscar``/``contcar``
-        access, emits the same recommendation warning ``read_poscar`` does — relaxed
+        default) keeps the digit-derived precision, and building a structure from the
+        ``poscar``/``contcar`` payload then emits the recommendation warning — relaxed
         CONTCAR coordinates are written to full double precision, so without a value the
         symmetry tolerance comes out unrealistically tight. Validated lazily by the reader.
     """
@@ -106,7 +106,8 @@ class VASPOutputs:
     def poscar(self) -> dict[str, Any] | None:
         """Return the lazily loaded POSCAR payload, or ``None`` when absent.
 
-        The read uses this object's ``precision`` (warning when it was not supplied).
+        The read uses this object's ``precision``; building a structure from the payload warns
+        when it was not supplied.
         """
         return self._get("poscar", self._read_poscar, "POSCAR")
 
@@ -114,7 +115,8 @@ class VASPOutputs:
     def contcar(self) -> dict[str, Any] | None:
         """Return the lazily loaded CONTCAR payload, or ``None`` when absent.
 
-        The read uses this object's ``precision`` (warning when it was not supplied).
+        The read uses this object's ``precision``; building a structure from the payload warns
+        when it was not supplied.
         """
         return self._get("contcar", self._read_poscar, "CONTCAR")
 

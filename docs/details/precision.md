@@ -107,7 +107,8 @@ precision in Å and must be a finite number greater than zero; an invalid value 
 - **POSCAR/CONTCAR**: the value replaces the digit-derived precision of the cell and
   coordinates; it does not change the values. Relaxed CONTCAR files are written to full
   double precision, whose digits claim ~machine epsilon, so pass a realistic value such as
-  `5e-4`; without one, a recommendation warning is emitted. A negative scale line (a
+  `5e-4`; without one, building the structure emits a recommendation warning (reading
+  the raw payload with `raw=True` does not). A negative scale line (a
   target volume) still needs a cube root, which stays a deterministic rational
   approximation.
 - **CIF and mCIF**: accepted and validated, but without effect. Every number is read as the

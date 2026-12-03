@@ -63,6 +63,10 @@ def _structure_from_poscar(data: Mapping[str, Any]) -> UnitcellStructure:
     # Precision as stated: fractional for Direct sites, a length for Cartesian ones (the
     # override as given, else the token precision times the scale).
     override = data.get("precision_override")
+    if override is None and "precision_override" in data:  # read from a file without precision=
+        from httk.atomistic.integrations.vasp.io.poscar_reader import _warn_without_precision
+
+        _warn_without_precision()
     coordinate_precision: fractions.Fraction | None
     cartesian_precision: fractions.Fraction | None
     if override is not None:
@@ -192,6 +196,11 @@ def _trajectory_from_payload(data: Mapping[str, Any]) -> Any:
     if data.get("format") == "lammps-dump":
         from httk.atomistic.integrations.lammps.trajectory import LammpsTrajectory
 
+        if missing := [name for name in ("species", "units") if name not in data["options"]]:
+            raise ValueError(
+                f"a LAMMPS dump does not record its {' or '.join(missing)}: pass "
+                f"{' and '.join(missing)} to load, e.g. load(path, species={{1: 'Si', 2: 'O'}}, units='metal')"
+            )
         return LammpsTrajectory(data["source"], **data["options"])
     if data.get("format") == "httk-trajectory-jsonl":
         from httk.atomistic.models.trajectory.jsonl import JsonlTrajectory

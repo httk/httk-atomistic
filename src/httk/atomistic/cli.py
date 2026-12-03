@@ -321,15 +321,23 @@ def build_parser(program: str) -> argparse.ArgumentParser:
     canon.set_defaults(handler=_handle_canonicalize, help_parser=canon)
 
     search = subparsers.add_parser("supergroups", help="explicitly explore higher symmetry with limits")
-    search.add_argument("files", metavar="FILE", nargs="+")
+    search.add_argument("files", metavar="FILE", nargs="+", help="one or more structure files to search")
     _add_tolerance(search)
     _add_output(search)
     search.add_argument(
-        "--timeout", type=_timeout_argument, default=120.0, help="cooperative seconds (default 120; none disables)"
+        "--timeout",
+        type=_timeout_argument,
+        default=120.0,
+        help="cooperative time limit in seconds (default 120; none disables)",
     )
     search.add_argument("--max-states", type=int, default=10000, help="maximum discovered states (default 10000)")
     search.add_argument("--all-paths", action="store_true", help="retain distinct routes to the same state")
-    search.add_argument("--normalize-chirality", action="store_true")
+    search.add_argument(
+        "--normalize-chirality",
+        action="store_true",
+        help="normalize each candidate's enantiomorphic pair to its lower-numbered member "
+        "(default: keep the found group)",
+    )
     search.set_defaults(handler=_handle_supergroups, help_parser=search)
 
     represent = subparsers.add_parser("represent", help="re-represent a structure in a target space group")

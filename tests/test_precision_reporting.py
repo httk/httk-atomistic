@@ -354,12 +354,30 @@ def _rocksalt_full_precision_poscar(*, jitter: float) -> str:
 
 
 def test_poscar_without_precision_warns_and_records_no_override(caplog: pytest.LogCaptureFixture) -> None:
+    from httk.atomistic._loading import _structure_from_poscar
+
     with caplog.at_level("WARNING"):
         data = read_poscar(io.StringIO(POSCAR))
     assert data["precision_override"] is None
+    assert not [r for r in caplog.records if getattr(r, "context", None) == "poscar"]  # reading alone is silent
+    with caplog.at_level("WARNING"):
+        _structure_from_poscar(data)
     records = [r for r in caplog.records if getattr(r, "context", None) == "poscar"]
     assert records, "expected a WARNING with the 'poscar' context"
     assert "recommended to pass a value for precision" in records[0].getMessage()
+
+
+def test_raw_poscar_load_does_not_warn_but_building_does(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    from httk.core import load
+
+    path = tmp_path / "POSCAR"
+    path.write_text(POSCAR, encoding="utf-8")
+    with caplog.at_level("WARNING"):
+        assert load(path, raw=True)["format"] == "vasp-poscar"
+    assert not [r for r in caplog.records if getattr(r, "context", None) == "poscar"]
+    with caplog.at_level("WARNING"):
+        load(path)
+    assert len([r for r in caplog.records if getattr(r, "context", None) == "poscar"]) == 1
 
 
 def test_poscar_with_precision_records_override_and_does_not_warn(caplog: pytest.LogCaptureFixture) -> None:

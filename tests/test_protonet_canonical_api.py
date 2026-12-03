@@ -494,7 +494,7 @@ def test_a_structure_keeps_its_errors_and_budget_labels() -> None:
     structure = _bonded("k2agsbs4-frame")
     plain = ASUStructure(structure.cell, structure.spacegroup, structure.wyckoff_sites, structure.species)
     for canonical in (canonical_protonetstructure, canonical_protonettype):
-        with pytest.raises(TypeError):  # no network: no protonet view adopts it
+        with pytest.raises(TypeError, match="has no bond network"):  # no protonet view adopts it
             canonical(plain)
         with pytest.raises(CanonicalizationLimitError):
             canonical(structure, timeout=1e-9, on_limit="raise")

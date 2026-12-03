@@ -729,10 +729,15 @@ def test_the_views_and_canonicalisers_read_a_structure_s_network() -> None:
     plain = ASUStructure(structure.cell, structure.spacegroup, structure.wyckoff_sites, structure.species)
     with pytest.raises(ValueError, match="no bond network"):
         Protonetstructure.from_asu(plain)
-    with pytest.raises(TypeError):
+    no_network = "the ASUStructure has no bond network; give it one with httk.atomistic.distance_bonds"
+    with pytest.raises(TypeError, match=no_network):
         ProtonetstructureView(plain).unview()
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=no_network):
         ProtonettypeView(plain).unview()
+    with pytest.raises(TypeError, match="the UnitcellStructure has no bond network"):
+        ProtonetstructureView(UnitcellStructureView(plain).unview())
+    with pytest.raises(TypeError, match=r"Cannot represent <class 'int'> as ProtonetstructureBackend$"):
+        ProtonetstructureView(3)
 
 
 def test_views_keep_and_refined_representatives_drop_the_network() -> None:

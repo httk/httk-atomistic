@@ -223,8 +223,10 @@ def test_registered_load_keeps_raw_payload_and_requires_explicit_metadata(tmp_pa
     )
     raw = httk.core.load(source, raw=True)
     assert raw == {"format": "lammps-dump", "source": source, "options": {}}
-    with pytest.raises(TypeError, match="species.*units|units.*species"):
+    with pytest.raises(ValueError, match=r"does not record its species or units: pass species and units to load"):
         httk.core.load(source)
+    with pytest.raises(ValueError, match=r"does not record its units: pass units to load, e\.g\. load\(path, species="):
+        httk.core.load(source, species={1: "Ar"})
     loaded = httk.core.load(source, species={1: "Ar"}, units="metal", segment=0)
     assert isinstance(loaded, LammpsTrajectory)
     assert loaded.observable("step") == (0,)

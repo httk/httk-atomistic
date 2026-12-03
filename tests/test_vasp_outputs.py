@@ -60,8 +60,11 @@ def test_outputs_without_precision_warns_and_omits_override(tmp_path: Path, capl
     with caplog.at_level("WARNING"):
         payload = outputs.contcar
     assert payload is not None and payload["precision_override"] is None
+    assert not [r for r in caplog.records if getattr(r, "context", None) == "poscar"]  # the payload alone is silent
+    with caplog.at_level("WARNING"):
+        _structure_from_poscar(payload)
     records = [r for r in caplog.records if getattr(r, "context", None) == "poscar"]
-    assert records, "reading a CONTCAR without a precision should warn"
+    assert records, "building a structure from a CONTCAR read without a precision should warn"
 
 
 def test_outputs_precision_propagates_to_reads(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
