@@ -25,6 +25,7 @@ from _protonet_support import (
     random_net,
     raw_rows,
 )
+from conftest import time_limit
 from test_protonet_canonical_api import CASES, _case
 from test_protonet_molecular import MOLECULAR, _described
 
@@ -219,7 +220,7 @@ def test_twin_expansion_is_lazy_and_bounded() -> None:
     for blocks in ([leaves, [10]], [[10], leaves]):
         rows = [(s, 10) for s in leaves]
         tracemalloc.start()
-        with _budget_scope(60.0):  # a safety net only: the memory peak shows the laziness
+        with _budget_scope(time_limit(60.0)):  # a safety net only: the memory peak shows the laziness
             pattern, numberings = _minimal_numberings(blocks, rows)
             first = list(islice(numberings, 5))
         peak = tracemalloc.get_traced_memory()[1]
@@ -254,7 +255,7 @@ def test_special_position_twins_are_evaluated_one_at_a_time(monkeypatch: pytest.
 
     monkeypatch.setattr(protonet, "_exact_codes", counted)
     tracemalloc.start()
-    with pytest.raises(Enough), _budget_scope(120.0):  # 200 evaluations come before any limit
+    with pytest.raises(Enough), _budget_scope(time_limit(120.0)):  # 200 evaluations come before any limit
         _search.__wrapped__(15, tuple(sites), frozenset(rows), (None,) * 10, (), True)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
@@ -321,7 +322,7 @@ def test_a_methyl_rich_net_completes_within_a_small_budget(monkeypatch: pytest.M
         return exact_codes(*args)
 
     monkeypatch.setattr(protonet, "_exact_codes", counted)
-    with _budget_scope(20.0):  # a safety net: the search before took 8 s
+    with _budget_scope(time_limit(20.0)):  # a safety net: the search before took 8 s
         result = _canonical_net(14, sites, rows)
     # the search before evaluated every one of the 6^6 = 46,656 twin orders and kept them all
     assert len(result.slots) == 24 and len(result.realisations) == 1 and calls < 100
@@ -461,6 +462,7 @@ def test_a_non_identity_pre_gauge_round_trips(monkeypatch: pytest.MonkeyPatch) -
         )
 
 
+@pytest.mark.timing
 def test_a_factorial_numbering_node_observes_the_deadline() -> None:
     # a P-1 centre bonded to nine distinct leaves: 9! orders of its neighbours, visited lazily
     def star(k: int) -> tuple[list[tuple[str, str]], list[tuple[int, int, tuple[int, int, int, int]]]]:
@@ -473,7 +475,7 @@ def test_a_factorial_numbering_node_observes_the_deadline() -> None:
     start = time.perf_counter()
     with pytest.raises(CanonicalizationLimitError), _budget_scope(0.5):
         _canonical_net(2, sites, rows, own_bare=True)
-    assert time.perf_counter() - start < 5.0  # ten times the budget: the deadline is observed, not finished
+    assert time.perf_counter() - start < time_limit(5.0)  # ten times the budget: the deadline is observed, not finished
 
 
 def _labels(kind: str, name: str) -> list[str]:

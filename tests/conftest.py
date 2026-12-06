@@ -33,3 +33,23 @@ _EXAMPLE_DATA = os.environ.get("HTTK_TEST_EXAMPLE_DATA")
 # Opt-in checkout of electronic-structure-example-data (unlicensed, never vendored); None when unset or missing.
 EXAMPLE_DATA: Path | None = Path(_EXAMPLE_DATA) if _EXAMPLE_DATA and Path(_EXAMPLE_DATA).is_dir() else None
 EXAMPLE_DATA_SKIP_REASON = "HTTK_TEST_EXAMPLE_DATA is unset or not a directory"
+
+
+def time_limit(seconds: float, ceiling: float | None = None) -> float:
+    """Return the wall-clock limit for work expected to take well under *seconds*.
+
+    Local runs keep the limit as written, so a slowdown shows first where it is cheapest to
+    investigate. Remote CI (``CI`` set, as GitHub Actions does) shares a few CPUs between many
+    test workers, so it multiplies the limit by 10; ``HTTK_TEST_TIME_SCALE`` overrides the factor.
+    *ceiling* caps the scaled limit below the slow path the test rules out when that path is a
+    fixed time, such as a timeout in the code, so a scaled limit never accepts it.
+    """
+    raw = os.environ.get("HTTK_TEST_TIME_SCALE", "").strip()
+    if raw:
+        scale = float(raw)
+        if not 0 < scale < float("inf"):
+            raise ValueError(f"HTTK_TEST_TIME_SCALE must be a positive number, not {raw!r}")
+    else:
+        scale = 1.0 if os.environ.get("CI", "").strip().lower() in ("", "0", "false") else 10.0
+    scaled = seconds * scale
+    return scaled if ceiling is None else min(scaled, ceiling)

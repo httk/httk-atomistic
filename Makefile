@@ -99,16 +99,20 @@ typecheck:
 	$(PYTHON) -m mypy
 
 test:
-	$(PYTHON) -m pytest
+	$(PYTHON) -m pytest -m "not extended and not timing"
+	$(PYTHON) -m pytest -m "timing and not extended" -n 0
 
 test_fastfail:
-	$(PYTHON) -m pytest -q -x
+	$(PYTHON) -m pytest -m "not extended and not timing" -q -x
+	$(PYTHON) -m pytest -m "timing and not extended" -n 0 -q -x
 
 test-extended:
-	HTTK_TEST_PROFILE=extended $(PYTHON) -m pytest -q -m ""
+	HTTK_TEST_PROFILE=extended $(PYTHON) -m pytest -q -m "not timing"
+	HTTK_TEST_PROFILE=extended $(PYTHON) -m pytest -q -m timing -n 0
 
 test-extended-fastfail:
-	HTTK_TEST_PROFILE=extended $(PYTHON) -m pytest -q -m "" -x
+	HTTK_TEST_PROFILE=extended $(PYTHON) -m pytest -q -m "not timing" -x
+	HTTK_TEST_PROFILE=extended $(PYTHON) -m pytest -q -m timing -n 0 -x
 
 benchmarks:
 	$(PYTHON) benchmarks/bench_lift_p1.py

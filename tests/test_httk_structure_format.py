@@ -9,6 +9,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from conftest import time_limit
 from httk.core import SurdVector, load, save
 from httk.core.loading import load_source
 from httk.core.storage import content_id
@@ -423,13 +424,14 @@ def _load_quickly(tmp_path, document):
     try:
         return load(path)
     finally:
-        assert time.perf_counter() - start < 2
+        assert time.perf_counter() - start < time_limit(2)
 
 
 _BIG_PRIMES = (4294967291, 4294967279, 4294967231)
 _P, _Q = _pell_pair(100)
 
 
+@pytest.mark.timing
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -486,6 +488,7 @@ def test_adversarial_documents_are_rejected_quickly(tmp_path, mutate, message):
         _load_quickly(tmp_path, document)
 
 
+@pytest.mark.timing
 def test_worst_accepted_cell_loads_quickly(tmp_path):
     # Four irrational terms per number with distinct prime radicands just below the cap
     # maximize the radicand factoring in the determinant (measured: about 0.1 s per load).

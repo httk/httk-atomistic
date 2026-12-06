@@ -6,6 +6,7 @@ from fractions import Fraction
 from typing import Any
 
 import pytest
+from conftest import time_limit
 
 pytest.importorskip("httk.store.backend.sql")
 
@@ -256,6 +257,7 @@ def test_complete_and_incomplete_composition_filters_preserve_sql_unknown(struct
     assert "ratio_exact" in rendered
 
 
+@pytest.mark.timing
 @pytest.mark.parametrize(
     "filter_string",
     (
@@ -271,7 +273,7 @@ def test_oversized_exact_literals_are_prompt_filter_value_errors(structure_plan,
     with pytest.raises(FilterTranslationError) as caught:
         plan.filter_searchers(filter_string)
     assert caught.value.category == "invalid-value"
-    assert time.perf_counter() - start < 2
+    assert time.perf_counter() - start < time_limit(2)
 
 
 def test_stored_serving_keeps_an_exact_full_occupancy_an_integer(response_plan):

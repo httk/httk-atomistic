@@ -5,6 +5,7 @@ import pickle
 from fractions import Fraction
 
 import pytest
+from conftest import time_limit
 from httk.core import FracVector, SurdVector
 
 from httk.atomistic import (
@@ -194,6 +195,7 @@ def test_structure_delta_measures_physical_orbit_travel_and_lattice_change() -> 
     assert structure_delta(end, stretched) == pytest.approx(2 / 5)
 
 
+@pytest.mark.timing
 def test_structure_delta_terminates_for_near_identical_rocksalt() -> None:
     # Regression: two rocksalts differing only by a small isotropic lattice change did not
     # finish within 90 s, because the search re-represented and doubly aligned every one of
@@ -218,7 +220,7 @@ def test_structure_delta_terminates_for_near_identical_rocksalt() -> None:
     # aligned in the inputs' own space group 225 rather than a same-order sibling.
     assert math.isfinite(delta) and 0.0 < delta < 1.0
     assert structure_delta(second, first) == delta
-    assert elapsed <= 10.0, f"structure_delta took {elapsed:.1f} s"
+    assert elapsed <= time_limit(10.0), f"structure_delta took {elapsed:.1f} s"
 
 
 def test_structure_delta_is_normalizer_invariant_and_uses_common_group() -> None:

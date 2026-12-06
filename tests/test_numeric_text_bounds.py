@@ -12,6 +12,7 @@ from io import StringIO
 from pathlib import Path
 
 import pytest
+from conftest import time_limit
 from httk.core import load
 
 from httk.atomistic._composition_values import as_fraction, bounded_fraction
@@ -85,13 +86,14 @@ READERS: dict[str, Callable[[str, Path], object]] = {
 }
 
 
+@pytest.mark.timing
 @pytest.mark.parametrize("token", TOKENS, ids=["huge", "tiny", "long"])
 @pytest.mark.parametrize("reader", list(READERS))
 def test_oversized_numeric_text_is_refused_promptly(reader: str, token: str, tmp_path: Path) -> None:
     start = time.perf_counter()
     with pytest.raises(ValueError):
         READERS[reader](token, tmp_path)
-    assert time.perf_counter() - start < 2
+    assert time.perf_counter() - start < time_limit(2)
 
 
 @pytest.mark.parametrize("reader", ["cif-load", "cif-xyz", "doscar", "lammps-dump", "qe-input", "composition-text"])

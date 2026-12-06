@@ -16,6 +16,7 @@ from typing import Any
 import httk.core
 import pytest
 from _protonet_support import random_shapes, raw_rows, reference_point
+from conftest import time_limit
 from httk.core import FracVector
 from test_protonet_cells import _p1_gram
 
@@ -45,7 +46,7 @@ from httk.atomistic.symmetry.spacegroup import Spacegroup
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cod"
 UNIT = ((1, 0), (0, 1))
-GUARD = 30.0  # cooperative seconds per from_asu or canonicalization; the default budget is 120 s
+GUARD = time_limit(30.0)  # cooperative seconds per from_asu or canonicalization; the default budget is 120 s
 MARGIN = 0.25  # Å: no contact of a listed pair lies within this of its cutoff
 
 type Matrix = tuple[tuple[int, int], tuple[int, int]]

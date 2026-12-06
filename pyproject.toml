@@ -103,6 +103,7 @@ testpaths = ["tests"]
 addopts = "-n 16 -m 'not extended'"
 markers = [
   "extended: full-depth test case; selected only by the extended test profile",
+  "timing: asserts a wall-clock limit; run serially after the parallel pass",
 ]
 
 [tool.ruff]

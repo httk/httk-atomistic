@@ -10,6 +10,7 @@ from typing import Any
 
 import httk.core
 import pytest
+from conftest import time_limit
 from httk.core import SurdVector
 
 from httk.atomistic import Trajectory, UnitcellStructure
@@ -270,6 +271,7 @@ def deviation(entry: Any, reference: Decimal) -> Decimal:
         return abs(Decimal(exact.numerator) / Decimal(exact.denominator) - reference)
 
 
+@pytest.mark.timing
 def test_long_tokens_load_fast_with_approximated_roots() -> None:
     start = time.perf_counter()
     cards = SPECIES + SKEWED_CELL + "ATOMIC_POSITIONS angstrom\n Si 0.12345678901234 0.0 0.0\n"
@@ -312,7 +314,7 @@ def test_long_tokens_load_fast_with_approximated_roots() -> None:
     for (row, column), reference in references.items():
         assert deviation(payload["cell"][row][column], reference) <= claim < Fraction(1, 10**8)
     httk.core.load_source(pw(system), "x.pwi")
-    assert time.perf_counter() - start < 2
+    assert time.perf_counter() - start < time_limit(2)
 
 
 @pytest.mark.parametrize(

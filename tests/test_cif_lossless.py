@@ -14,6 +14,7 @@ from typing import Any
 
 import httk.core
 import pytest
+from conftest import time_limit
 from httk.core import DecimalGap, DecimalScalar, DecimalVector
 
 from httk.atomistic.io.cif import (
@@ -743,15 +744,16 @@ def test_nesting_is_capped_at_64() -> None:
         CIFSaveFrame("f", (CIFDataItem("_a", value),))
 
 
+@pytest.mark.timing
 def test_pragmatic_join_is_linear_in_whitespace() -> None:
     text = "data_x\n_a x" + " " * 200_000 + "y _b 1\n"
     start = time.perf_counter()
     (block,) = _read(text)
-    assert time.perf_counter() - start < 2
+    assert time.perf_counter() - start < time_limit(2)
     assert block.value("_a") == "x" + " " * 200_000 + "y" and block.value("_b") == DecimalScalar("1")
     start = time.perf_counter()
     fast = read_cif(io.StringIO(text))[0][0][1]
-    assert time.perf_counter() - start < 2  # FP3: the fast reader's split took minutes here
+    assert time.perf_counter() - start < time_limit(2)  # FP3: the fast reader's split took minutes here
     assert fast == _legacy_block(block, structural_only=False)
 
 
