@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 from httk.core import DecimalGap, DecimalScalar
 from httk.core.storage import content_id, project_storage_record
-from httk.store import Backend, EntryIdScheme, SqlStore
 
 from httk.atomistic import CIFStructure, CIFStructureRecord, UnitcellStructureRecord, read_cif_structures
 from httk.atomistic.entries.structures import StructureEntry
@@ -168,6 +167,7 @@ def _postgres() -> Iterator[Any]:
     if not uri:
         pytest.skip("HTTK_TEST_POSTGRES_URI is not set")
     import sqlalchemy
+    from httk.store import Backend
 
     admin_url = sqlalchemy.engine.make_url(uri)
     admin = sqlalchemy.create_engine(admin_url, isolation_level="AUTOCOMMIT")
@@ -190,6 +190,7 @@ def _clickhouse() -> Iterator[Any]:
     if not uri:
         pytest.skip("HTTK_TEST_CLICKHOUSE_URI is not set")
     import sqlalchemy
+    from httk.store import Backend
 
     source = sqlalchemy.engine.make_url(uri)
     name = f"httk_test_cif_{uuid.uuid4().hex}"
@@ -232,6 +233,7 @@ def _mongo() -> Iterator[Any]:
     if not uri:
         pytest.skip("HTTK_TEST_MONGODB_URI is not set")
     pymongo = pytest.importorskip("pymongo")
+    from httk.store import EntryIdScheme
     from httk.store.backend.mongo import MongoDatabase, MongoStore
 
     client = pymongo.MongoClient(uri, serverSelectionTimeoutMS=1000)
@@ -251,12 +253,16 @@ def _mongo() -> Iterator[Any]:
 @contextmanager
 def _saved(backend: str, blocks: Iterable[CIFStructure]) -> Iterator[Any]:
     """Yield a fresh ``backend`` store holding ``blocks``."""
+    pytest.importorskip("httk.store")  # an optional sibling: the store tests skip without it
     if backend == "mongo":
         with _mongo() as store:
             for block in blocks:
                 store.save(block)
             yield store
         return
+    pytest.importorskip("sqlalchemy")
+    from httk.store import Backend, EntryIdScheme, SqlStore
+
     if backend == "duckdb":
         pytest.importorskip("duckdb_engine")
     opened: Callable[[], Any] = {
