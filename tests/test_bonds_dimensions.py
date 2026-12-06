@@ -335,6 +335,7 @@ def test_rows_without_stored_dimensions_serve_null_and_are_unknown(backend: str,
 
 def test_a_numeric_structure_answers_unknown() -> None:
     pytest.importorskip("sqlalchemy")
+    pytest.importorskip("httk.store")  # an optional sibling: the store tests skip without it
     from httk.store import Backend, EntryIdScheme, SqlStore
     from httk.store.backend.sql import stored_property_sql_plan
 

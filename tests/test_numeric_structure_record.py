@@ -254,6 +254,7 @@ def test_duckdb_file_store_keeps_content_id_across_reopen(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize("dialect", ("sqlite", "duckdb"))
 def test_magnetism_feature_selects_exactly_the_numeric_rows_with_moments(dialect: str) -> None:
+    pytest.importorskip("httk.store")  # an optional sibling: the store tests skip without it
     from httk.store.backend.sql import stored_property_sql_plan
 
     exact = UnitcellStructure(
@@ -310,6 +311,7 @@ def _rocksalt() -> UnitcellStructure:
 
 @pytest.fixture(params=("sqlite", "duckdb"))
 def mixed_plan(request: pytest.FixtureRequest) -> Any:
+    pytest.importorskip("httk.store")  # an optional sibling: the store tests skip without it
     from httk.store.backend.sql import stored_property_sql_plan
 
     with _backend(request.param) as database:

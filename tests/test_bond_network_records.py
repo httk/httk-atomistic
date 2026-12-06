@@ -409,6 +409,7 @@ def _a2db444(backend: str, tmp_path: Path) -> Iterator[Callable[[bool], contextl
 
 @pytest.mark.parametrize("backend", ["sqlite", "duckdb", "mongo"])
 def test_an_old_store_without_the_standard_links_must_be_rebuilt(backend: str, tmp_path: Path) -> None:
+    pytest.importorskip("httk.store")  # an optional sibling: the store tests skip without it
     from httk.store.storage_layout import StorageLayoutUpgradeRequiredError
 
     with _a2db444(backend, tmp_path) as opened:

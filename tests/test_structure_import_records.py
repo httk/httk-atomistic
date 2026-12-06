@@ -233,6 +233,7 @@ def test_a_store_round_trips_import_records(store: Any) -> None:
 @pytest.fixture(params=[("sqlite", "parity"), ("sqlite", "deferred"), ("duckdb", "parity"), ("duckdb", "deferred")])
 def bulk_store(request: pytest.FixtureRequest) -> Iterator[tuple[Any, str]]:
     pytest.importorskip("sqlalchemy")
+    pytest.importorskip("httk.store")  # an optional sibling: the store tests skip without it
     backend, finalize = request.param
     if backend == "duckdb":
         pytest.importorskip("duckdb_engine")
