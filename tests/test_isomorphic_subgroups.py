@@ -184,22 +184,33 @@ def test_near_supercell_is_not_reduced() -> None:
     assert len(reduced.expand_sites()) == len(nudged.expand_sites())
 
 
-def test_composite_supercell_collapses_stepwise_within_budget() -> None:
+def test_composite_supercell_collapses_stepwise_through_dividing_indices(monkeypatch: pytest.MonkeyPatch) -> None:
     # A 4x supercell built as index-2 twice has no single tabulated index-4 route in general; the
-    # loop must reach the base by iterating divisor-filtered index-2 steps.  The implied-index
-    # filter is what keeps this fast: without it, table order burns tens of seconds on
-    # non-dividing indices before every landing (measured 65 s on one failing index-5 attempt).
-    import time
-
+    # loop must reach the base by iterating divisor-filtered index-2 steps.  Self-lifts of an index
+    # that does not divide the implied index cannot land and only burn solver time (measured 65 s
+    # on one failing index-5 attempt), so every attempt is checked to divide it.  This replaces a
+    # wall-clock budget: the case takes about 10 s alone, but 16 xdist workers on a 4-core CI runner
+    # stretched it to 37 s, and timing it never isolated the filter anyway.
     transform = _by_index(2)[2]
     quadruple = _descend(_descend(_TRICLINIC, transform), transform)
     assert len(quadruple.expand_sites()) == 4 * len(_TRICLINIC.expand_sites())
-    base = canonicalize(_TRICLINIC, tolerance=1e-3)
-    start = time.monotonic()
-    result = canonicalize(quadruple, tolerance=1e-3)
-    elapsed = time.monotonic() - start
-    assert _result_key(result) == _result_key(base)
-    assert elapsed < 30.0, f"composite collapse took {elapsed:.1f}s"
+
+    lift_transform = lift_module._lift_transform
+    attempts: list[tuple[int, int]] = []
+
+    def recording(structure: ASUStructure, candidate: SubgroupTransform, tolerance: float) -> Any:
+        attempts.append((len(lift_module._pseudo_translations(structure)) + 1, candidate.index))
+        return lift_transform(structure, candidate, tolerance)
+
+    monkeypatch.setattr(lift_module, "_lift_transform", recording)
+    collapsed = lift_module._isomorphic_reduced_entry(quadruple)
+    monkeypatch.undo()
+
+    assert attempts, "the supercell was not collapsed through self-lifts"
+    assert all(implied % index == 0 for implied, index in attempts), attempts
+    assert lift_module._pseudo_translations(collapsed) == []
+    assert len(collapsed.expand_sites()) == len(_TRICLINIC.expand_sites())
+    assert _result_key(canonicalize(quadruple, tolerance=1e-3)) == _result_key(canonicalize(_TRICLINIC, tolerance=1e-3))
 
 
 def test_centred_declared_structures_have_no_pseudo_translations(monkeypatch: pytest.MonkeyPatch) -> None:
