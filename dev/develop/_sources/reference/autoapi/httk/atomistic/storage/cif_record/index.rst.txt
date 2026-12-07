@@ -1,0 +1,199 @@
+httk.atomistic.storage.cif_record
+=================================
+
+.. py:module:: httk.atomistic.storage.cif_record
+
+.. autoapi-nested-parse::
+
+   The storage record of a :class:`~httk.atomistic.CIFStructure`.
+
+   A block is stored as a hybrid record. Each top-level item is one searchable
+   :class:`CIFItemRow` (a data item's exact value token, a loop's data names, a comment, or a
+   whole save frame) and each row of a non-diverted loop is one :class:`CIFLoopRow`. Bulky content (a value
+   or save frame whose canonical JSON exceeds 32 KiB, or a loop with more than 4,096 rows, a row
+   over 32 KiB or rows over 1 MiB in total) moves to one compressed ``Large()`` ``payload``,
+   which is not searchable. Equal blocks under the content rule of
+   :class:`~httk.atomistic.CIFStructure` have equal records and content ids; whitespace and line
+   layout are not kept.
+
+   Search items with one element variable, so both conditions hold on the same item::
+
+       it = v.items
+       search.add((it.name == "_journal_year") & (it.value == "2001"))
+
+   whereas ``(v.items.name == X) & (v.items.value == Y)`` may match two different items. Serving
+   never converts the block: every standard structure property is null and
+   ``structure_features`` is ``[]``.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   httk.atomistic.storage.cif_record.CIFItemRow
+   httk.atomistic.storage.cif_record.CIFLoopRow
+   httk.atomistic.storage.cif_record.CIFStructureRecord
+
+
+Module Contents
+---------------
+
+.. py:class:: CIFItemRow
+
+   One top-level item of a stored CIF block, in document order.
+
+   :param kind: ``"item"`` (a data item), ``"loop"``, ``"comment"`` (a standalone comment) or
+       ``"save"`` (a whole save frame).
+   :param name: The data name of an item or the frame name of a save frame, else None.
+   :param value_kind: ``"string"``, ``"text"``, ``"number"``, ``"gap"``, ``"list"`` or
+       ``"table"`` for an item, else None.
+   :param value: An item's exact token or text (canonical JSON for a list or table), a loop's
+       data names as a JSON array, a comment's text, or a save frame's JSON; None when diverted.
+   :param inline: Whether a comment shares its line with the preceding token; None for other kinds.
+   :param comments: The placed comments of an item or loop as canonical JSON, or None when none.
+   :param diverted: Whether the value (item, save) or the rows (loop) are in the record's payload.
+
+
+   .. py:attribute:: kind
+      :type:  str
+
+
+   .. py:attribute:: name
+      :type:  str | None
+      :value: None
+
+
+
+   .. py:attribute:: value_kind
+      :type:  str | None
+      :value: None
+
+
+
+   .. py:attribute:: value
+      :type:  str | None
+      :value: None
+
+
+
+   .. py:attribute:: inline
+      :type:  bool | None
+      :value: None
+
+
+
+   .. py:attribute:: comments
+      :type:  str | None
+      :value: None
+
+
+
+   .. py:attribute:: diverted
+      :type:  bool
+      :value: False
+
+
+
+.. py:class:: CIFLoopRow
+
+   One row of a stored, non-diverted CIF loop, in document order.
+
+   :param item: The index of the loop's :class:`CIFItemRow` in the record's items.
+   :param values: The row's value objects as a canonical JSON array.
+
+
+   .. py:attribute:: item
+      :type:  int
+
+
+   .. py:attribute:: values
+      :type:  str
+
+
+.. py:class:: CIFStructureRecord
+
+   Store a :class:`~httk.atomistic.CIFStructure` losslessly as searchable rows.
+
+   Two records are equal, and have equal content ids, exactly when their blocks are equal
+   under the content rule of :class:`~httk.atomistic.CIFStructure`.
+
+   :param block_name: The block name as written.
+   :param dialect: ``"cif"`` or ``"mcif"``.
+   :param header: The file-header comments as a canonical JSON array.
+   :param leading: The comments between the header and the block's first item as a canonical
+       JSON array.
+   :param items: One row per top-level item, in document order.
+   :param loop_rows: One row per row of each non-diverted loop, in document order.
+   :param payload: The diverted item values, save frames and loop rows as a canonical JSON
+       object keyed by item index, or None when nothing is diverted.
+   :param canonical_form: The version of the record form the record was built with.
+   :param id: The human-readable entry id shared by all revisions; minted by the store when None.
+   :param immutable_id: The per-revision immutable id; minted by the store when None.
+   :param last_modified: The source modification timestamp, if stated.
+
+
+   .. py:attribute:: block_name
+      :type:  str
+
+
+   .. py:attribute:: dialect
+      :type:  str
+
+
+   .. py:attribute:: header
+      :type:  str
+
+
+   .. py:attribute:: leading
+      :type:  str
+
+
+   .. py:attribute:: items
+      :type:  Annotated[tuple[CIFItemRow, ...], Inline()]
+
+
+   .. py:attribute:: loop_rows
+      :type:  Annotated[tuple[CIFLoopRow, ...], Inline()]
+
+
+   .. py:attribute:: payload
+      :type:  Annotated[str | None, Large()]
+      :value: None
+
+
+
+   .. py:attribute:: canonical_form
+      :type:  int
+      :value: 2
+
+
+
+   .. py:attribute:: id
+      :type:  Annotated[str | None, IdentitySkip(), Indexed()]
+      :value: None
+
+
+
+   .. py:attribute:: immutable_id
+      :type:  Annotated[str | None, IdentitySkip(), Unique()]
+      :value: None
+
+
+
+   .. py:attribute:: last_modified
+      :type:  Annotated[datetime.datetime | None, IdentitySkip()]
+      :value: None
+
+
+
+   .. py:property:: type
+      :type: str
+
+
+      Expose the OPTIMADE entry type.
+
+      :return: ``structures``.
+
+
