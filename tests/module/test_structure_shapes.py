@@ -333,18 +333,27 @@ def test_a_same_site_bond_counts_its_inverse_unless_it_is_its_own() -> None:
     ) == (2,)
 
 
-def _networks() -> list[Any]:
-    loaded = [_loaded(name) for name in _loop_fixtures()]
-    cutoff = [_b8(name) for name in B8] + [_cutoff_structure(entry, None) for entry in MOLECULAR]
-    return [structure for structure in loaded if structure is not None] + cutoff
+# the fixture networks: CIF bond loops, B8 element-pair cutoffs and the molecular COVALENT cutoffs
+NETWORKS = {"loaded": _loaded, "b8": _b8, "molecular": lambda entry: _cutoff_structure(entry, None)}
+NETWORK_CASES = [
+    *(("loaded", name) for name in _loop_fixtures()),
+    *(("b8", name) for name in B8),
+    *(("molecular", entry) for entry in MOLECULAR),
+]
 
 
-def test_bond_counts_equal_the_exact_neighbour_atoms_on_every_fixture_network() -> None:
-    networks = _networks()
-    assert len(networks) >= 35
-    for structure in networks:
-        expected = tuple(len(_neighbour_atoms(structure, s)) for s in range(len(structure.wyckoff_sites)))
-        assert _counts(structure) == expected
+def test_there_are_enough_fixture_networks() -> None:
+    # a loop fixture whose bonds do not load is no network; the cutoff structures always are
+    assert sum(_loaded(name) is not None for name in _loop_fixtures()) + len(B8) + len(MOLECULAR) >= 35
+
+
+@pytest.mark.parametrize(("source", "name"), NETWORK_CASES, ids=[f"{source}-{name}" for source, name in NETWORK_CASES])
+def test_bond_counts_equal_the_exact_neighbour_atoms_on_every_fixture_network(source: str, name: str) -> None:
+    structure = NETWORKS[source](name)
+    if structure is None:  # counted out by test_there_are_enough_fixture_networks
+        pytest.skip(f"{name} has no bond network")
+    expected = tuple(len(_neighbour_atoms(structure, s)) for s in range(len(structure.wyckoff_sites)))
+    assert _counts(structure) == expected
 
 
 def test_bond_counts_do_not_depend_on_the_stored_setting() -> None:

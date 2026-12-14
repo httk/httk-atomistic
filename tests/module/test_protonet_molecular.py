@@ -15,7 +15,7 @@ from typing import Any
 import httk.core
 import pytest
 from _protonet_support import random_shapes, raw_rows, reference_point
-from conftest import TESTS_DIR, time_limit
+from conftest import TESTS_DIR, profiled, time_limit
 from httk.core import FracVector
 from test_protonet_cells import _p1_gram
 
@@ -263,10 +263,12 @@ def test_molecular_nets_have_their_pinned_labels(entry: str) -> None:
 
 @pytest.mark.parametrize(
     "entry,seed",
-    [
-        *((entry, 0) for entry in MOLECULAR),
-        *(pytest.param(entry, k, marks=pytest.mark.extended) for entry in MOLECULAR for k in range(1, 4)),
-    ],
+    # seed 1 in the extended profile, seeds 2 and 3 in the full one
+    profiled(
+        [(entry, 0) for entry in MOLECULAR],
+        [pytest.param(entry, 1) for entry in MOLECULAR],
+        [pytest.param(entry, k) for entry in MOLECULAR for k in (2, 3)],
+    ),
 )
 def test_molecular_values_do_not_depend_on_the_description(entry: str, seed: int) -> None:
     asu, bonds, _ = _described(entry, f"molecular-{entry}-{seed}")
@@ -277,10 +279,12 @@ def test_molecular_values_do_not_depend_on_the_description(entry: str, seed: int
 
 @pytest.mark.parametrize(
     "entry,seed",
-    [
-        *((entry, 0) for entry in ("7217521", "4326344", "4131686", "7219102")),
-        *(pytest.param(entry, k, marks=pytest.mark.extended) for entry in MOLECULAR for k in range(1, 3)),
-    ],
+    # seed 1 in the extended profile, seed 2 in the full one
+    profiled(
+        [(entry, 0) for entry in ("7217521", "4326344", "4131686", "7219102")],
+        [pytest.param(entry, 1) for entry in MOLECULAR],
+        [pytest.param(entry, 2) for entry in MOLECULAR],
+    ),
 )
 def test_supplied_shapes_travel_with_their_sites(entry: str, seed: int) -> None:
     # random valid shapes on the fixture's own description, carried to a shuffled re-description
@@ -316,15 +320,13 @@ def _letters(value: Any) -> list[str]:
 
 
 QUICK = {"7219102", "4326344", "4134228"}  # both Sohncke fixtures and the four trans C-C bonds
+FORMS = [pytest.param(entry, form) for entry in MOLECULAR for form in ("mirror", "unit cell", "canonical asu")]
+# the other entries alternate between the extended and the full profile
+SLOW_FORMS = [form for form in FORMS if form.values[0] not in QUICK]
 
 
 @pytest.mark.parametrize(
-    "entry,form",
-    [
-        pytest.param(entry, form, marks=[] if entry in QUICK else [pytest.mark.extended])
-        for entry in MOLECULAR
-        for form in ("mirror", "unit cell", "canonical asu")
-    ],
+    "entry,form", profiled([form for form in FORMS if form.values[0] in QUICK], SLOW_FORMS[::2], SLOW_FORMS[1::2])
 )
 def test_molecular_labels_do_not_depend_on_the_mirror_image_unit_cell_or_canonical_asu(entry: str, form: str) -> None:
     expected = _value(entry)

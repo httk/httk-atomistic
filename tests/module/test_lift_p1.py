@@ -6,6 +6,7 @@ normalizer-canonical state normal form (Wyckoff demotion plus the continuous-tra
 affine-normalizer-coset quotients) that makes :func:`canonicalize` terminate from a raw P1 input.
 """
 
+import functools
 import itertools
 import random
 from collections import Counter
@@ -13,7 +14,7 @@ from fractions import Fraction as F
 from typing import Any
 
 import pytest
-from conftest import TESTS_DIR
+from conftest import TESTS_DIR, profiled
 from httk.core import FracVector, SurdVector, load
 
 import httk.atomistic.symmetry.lift as lift_module
@@ -66,10 +67,6 @@ def _cscl_sites() -> list[WyckoffSite]:
         WyckoffSite("a", FracVector((0, 0, 0)), "Cs"),
         WyckoffSite("a", FracVector((F(1, 2), F(1, 2), F(1, 2))), "Cl"),
     ]
-
-
-def _cscl(sites: list[WyckoffSite]) -> ASUStructure:
-    return ASUStructure(_CSCL_CELL, 1, sites, _species("Cs", "Cl"))
 
 
 def _result_key(result: Any) -> tuple[Any, ...]:
@@ -304,16 +301,17 @@ def test_p1_single_atom_breakdown_has_no_wyckoff_duplicates() -> None:
 
 
 @pytest.mark.extended
+@pytest.mark.xdist_group("lift-p1-po")
 def test_p1_single_atom_canonicalizes_to_cubic() -> None:
-    po = _p1(Cell(((5, 0, 0), (0, 5, 0), (0, 0, 5))), [WyckoffSite("a", FracVector((0, 0, 0)), "Po")])
-    result = canonicalize(po, tolerance=1e-3)
+    result = _canonical_expanded("Po-221")
     assert result.spacegroup.it_number == 221
     assert _site_key(result.asu) == (("Po", "a", ()),)
 
 
 @pytest.mark.extended
+@pytest.mark.xdist_group("lift-p1-cscl")
 def test_p1_cscl_canonicalizes_to_cubic() -> None:
-    result = canonicalize(_cscl(_cscl_sites()), tolerance=1e-3)
+    result = _canonical_expanded("CsCl-221")
     assert result.spacegroup.it_number == 221
     # The deterministic min-key canonical origin places the alphabetically-smaller species (Cl) on
     # 1a; "Cs on 1a" is the same crystal at the (1/2,1/2,1/2)-shifted origin.
@@ -324,24 +322,9 @@ def test_p1_cscl_canonicalizes_to_cubic() -> None:
 
 
 @pytest.mark.extended
-def test_p1_cscl_is_origin_site_order_and_run_invariant() -> None:
-    base = _cscl_sites()
-    reference = _result_key(canonicalize(_cscl(base), tolerance=1e-3))
-    # Determinism: a second run is identical.
-    assert _result_key(canonicalize(_cscl(base), tolerance=1e-3)) == reference
-    # Site-order invariance: reversed site list.
-    assert _result_key(canonicalize(_cscl(list(reversed(base))), tolerance=1e-3)) == reference
-    # Origin invariance: every coordinate rigidly wrapped-shifted.
-    for shift in ((F(1, 5), F(1, 7), F(1, 3)), (F(1, 2), F(0), F(0))):
-        shifted = _cscl(
-            [WyckoffSite(s.wyckoff, _wrapped_shift(s.free_params.to_fractions(), shift), s.species) for s in base]
-        )
-        assert _result_key(canonicalize(shifted, tolerance=1e-3)) == reference
-
-
-@pytest.mark.extended
+@pytest.mark.xdist_group("lift-p1-cscl")
 def test_p1_and_direct_cubic_entries_are_fully_coherent() -> None:
-    from_p1 = canonicalize(_cscl(_cscl_sites()), tolerance=1e-3)
+    from_p1 = _canonical_expanded("CsCl-221")
     direct = canonicalize(
         ASUStructure(
             _CSCL_CELL,
@@ -399,27 +382,51 @@ def test_discrete_and_continuous_normalizer_translations() -> None:
         assert _rank(computed) == _rank(vendored) == _rank(computed + vendored)
 
 
-@pytest.mark.extended
-def test_po_p1_invariance_battery() -> None:
-    variants = _invariance_variants(
-        ((5, 0, 0), (0, 5, 0), (0, 0, 5)), [WyckoffSite("a", FracVector((0, 0, 0)), "Po")], ["Po"]
+#: Per crystal: P1 cell rows, sites, species and the expected canonical site key.
+_INVARIANCE_INPUTS = {
+    "Po-221": (
+        ((5, 0, 0), (0, 5, 0), (0, 0, 5)),
+        [WyckoffSite("a", FracVector((0, 0, 0)), "Po")],
+        ["Po"],
+        (("Po", "a", ()),),
+    ),
+    "CsCl-221": (((4, 0, 0), (0, 4, 0), (0, 0, 4)), _cscl_sites(), ["Cs", "Cl"], (("Cl", "a", ()), ("Cs", "b", ()))),
+}
+_INVARIANCE_GROUPS = {"Po-221": "lift-p1-po", "CsCl-221": "lift-p1-cscl"}
+
+
+def _invariance_case(crystal: str, variant: str) -> Any:
+    return pytest.param(
+        crystal, variant, marks=pytest.mark.xdist_group(_INVARIANCE_GROUPS[crystal]), id=f"{crystal}-{variant}"
     )
-    reference = _result_key(canonicalize(variants["base"], tolerance=1e-3))
-    assert reference[0] == 221 and reference[1] == (("Po", "a", ()),)
-    for name, structure in variants.items():
-        assert _result_key(canonicalize(structure, tolerance=1e-3)) == reference, name
-    # Expansion sanity: the canonical result is the same crystal as the (unrotated) input.
-    canonical = canonicalize(variants["base"], tolerance=1e-3)
-    assert same_crystal(UnitcellStructureView(canonical.asu), UnitcellStructureView(variants["base"]))
 
 
-@pytest.mark.extended
-def test_cscl_p1_invariance_battery() -> None:
-    variants = _invariance_variants(((4, 0, 0), (0, 4, 0), (0, 0, 4)), _cscl_sites(), ["Cs", "Cl"])
-    reference = _result_key(canonicalize(variants["base"], tolerance=1e-3))
-    assert reference[0] == 221 and reference[1] == (("Cl", "a", ()), ("Cs", "b", ()))
-    for name, structure in variants.items():
-        assert _result_key(canonicalize(structure, tolerance=1e-3)) == reference, name
+@pytest.mark.parametrize(
+    ("crystal", "variant"),
+    # extended: Po except the half shift, CsCl base (run determinism) and shear; full: every variant of both
+    profiled(
+        extended=[
+            *(_invariance_case("Po-221", v) for v in ("base", "shift_a", "reversed", "axis_relabel", "shear")),
+            *(_invariance_case("CsCl-221", v) for v in ("base", "shear")),
+        ],
+        full=[
+            _invariance_case("Po-221", "shift_b"),
+            *(_invariance_case("CsCl-221", v) for v in ("shift_a", "shift_b", "reversed", "axis_relabel")),
+        ],
+    ),
+)
+def test_p1_invariance_battery(crystal: str, variant: str) -> None:
+    cell_rows, sites, species, site_key = _INVARIANCE_INPUTS[crystal]
+    variants = _invariance_variants(cell_rows, sites, species)
+    assert variants["base"] == _expanded_p1(_SCRAMBLE_BATTERY[crystal])  # the memoised base is this description
+    reference = _result_key(_canonical_expanded(crystal))
+    assert reference[0] == 221 and reference[1] == site_key
+    # A fresh run; for "base" it is the run-determinism check against the memoised run.
+    assert _result_key(canonicalize(variants[variant], tolerance=1e-3)) == reference
+    if crystal == "Po-221" and variant == "base":
+        # Expansion sanity: the canonical result is the same crystal as the (unrotated) input.
+        canonical = _canonical_expanded(crystal)
+        assert same_crystal(UnitcellStructureView(canonical.asu), UnitcellStructureView(variants["base"]))
 
 
 # --- phase 3 review fixes: chirality, orbit representative, centred lattices, exact orientation ---
@@ -682,11 +689,11 @@ def _supercell_result_key(structure: ASUStructure) -> tuple[Any, ...]:
 
 
 @pytest.mark.extended
+@pytest.mark.xdist_group("lift-p1-po")
 def test_supercell_battery_canonicalizes_to_the_primitive_result() -> None:
     # A sheared Po supercell (det 2) canonicalizes to exactly the primitive base result, at base-case
     # speed because the exact P1 supercell collapse fires before the search.
-    po_base = _p1(Cell(((5, 0, 0), (0, 5, 0), (0, 0, 5))), [WyckoffSite("a", FracVector((0, 0, 0)), "Po")])
-    po_reference = _supercell_result_key(po_base)
+    po_reference = _result_key(_canonical_expanded("Po-221"))
     shear = FracVector(((1, 0, 0), (0, 1, 0), (1, 0, 2)))
     inverse = shear.inv()
     po_shear = ASUStructure(
@@ -857,24 +864,41 @@ _SCRAMBLE_BATTERY = {
 }
 
 
-@pytest.mark.extended
-def test_scrambled_single_atom_po_canonicalizes_to_cubic() -> None:
-    reference = _result_key(canonicalize(_expanded_p1(_SCRAMBLE_BATTERY["Po-221"]), tolerance=1e-3))
-    assert reference[0] == 221
-    assert _result_key(canonicalize(_scrambled_p1(_SCRAMBLE_BATTERY["Po-221"], 1), tolerance=1e-3)) == reference
+@functools.cache
+def _canonical_expanded(name: str) -> Any:
+    """Memoised canonical result of ``_expanded_p1(_SCRAMBLE_BATTERY[name])``; treat it as immutable.
+
+    For Po and CsCl that input is the ``base`` of ``_invariance_variants`` (the invariance battery asserts it).
+    """
+    return canonicalize(_expanded_p1(_SCRAMBLE_BATTERY[name]), tolerance=1e-3)
 
 
-@pytest.mark.extended
-def test_scramble_invariance_battery() -> None:
+@pytest.mark.parametrize(
+    "name",
+    # extended: the P lattices; full: NaCl-FCC and Bi-R (over 60 s each). The R-centred recell arm stays in extended
+    # (the Bi spy test below); the F-centred integer re-choice arm and its right-handedness check
+    # (test_conventional_recell_tier_lands_fcc_nacl) are full only: the first F-centred landing costs ~460 s cold
+    profiled(
+        extended=[
+            pytest.param("Po-221", marks=pytest.mark.xdist_group("lift-p1-po")),
+            pytest.param("CsCl-221", marks=pytest.mark.xdist_group("lift-p1-cscl")),
+            "P4mmm-123-tetragonal",
+            "P6mmm-191-hexagonal",
+        ],
+        full=["NaCl-225-fcc", "Bi-166-rhombohedral"],
+    ),
+)
+def test_scramble_invariance_battery(name: str) -> None:
     # Scrambling (unimodular shear + origin shift + reorder) a P1 description must canonicalize to
     # exactly the unscrambled P1 expansion's result -- including FCC NaCl (F-centred cubic hop
     # recovered by the integer re-choice arm) and rhombohedral Bi-166 (recovered by the centred recell
     # arm's primitive-lattice search and discrete-translation crossing). One seed keeps CI depth down;
     # the full multi-seed sweep lives in benchmarks/bench_lift_p1.py.
     seed = 1
-    for name, reference in _SCRAMBLE_BATTERY.items():
-        expected = _result_key(canonicalize(_expanded_p1(reference), tolerance=1e-3))
-        assert _result_key(canonicalize(_scrambled_p1(reference, seed), tolerance=1e-3)) == expected, (name, seed)
+    expected = _result_key(_canonical_expanded(name))
+    if name == "Po-221":
+        assert expected[0] == 221
+    assert _result_key(canonicalize(_scrambled_p1(_SCRAMBLE_BATTERY[name], seed), tolerance=1e-3)) == expected
 
 
 def test_p1_cubic_metric_stabilizer_normalizes_a_signed_permutation() -> None:
@@ -1014,13 +1038,23 @@ def test_conventional_recell_tier_is_dormant_on_a_p_lattice(monkeypatch: pytest.
     assert calls[0] == 0
 
 
-@pytest.mark.extended
+# full: the first F-centred landing in a process costs about 460 s cold, so this integer re-choice arm has no
+# extended coverage; extended keeps the R-centred arm (Bi) and the dormant P-lattice case
+@pytest.mark.full
 def test_conventional_recell_tier_lands_fcc_nacl(monkeypatch: pytest.MonkeyPatch) -> None:
     # Sanity anchor: FCC NaCl strands without the tier; the tier must fire and land IT 225.
     calls = _count_recell_searches(monkeypatch)
+    # The tier's own invariant, guarded rather than left to downstream accident: every re-expression
+    # it applies is unimodular (|det| = 1, no volume change) and orientation-preserving (det = +1, no
+    # left-handed flip).  The FCC NaCl climb both lands via the tier and exercises its other firings
+    # (including the IT 44 -> 119 hop the review flagged as left-handed), so its applied set covers
+    # the guard.  Both spies watch one run.
+    applied = _capture_recell_applications(monkeypatch)
     result = canonicalize(_expanded_p1(_SCRAMBLE_BATTERY["NaCl-225-fcc"]), tolerance=1e-3)
     assert result.spacegroup.it_number == 225
     assert calls[0] > 0
+    assert applied  # the tier fired and applied at least one re-expression
+    assert all(operation.determinant() == 1 for operation in applied)
 
 
 @pytest.mark.extended
@@ -1063,20 +1097,6 @@ def test_conventional_recell_tier_lands_r_centred_bi(monkeypatch: pytest.MonkeyP
     # Direct entry at 166 and the P1 climb agree exactly -- the arm restores full entry coherence.
     direct = canonicalize(bismuth, tolerance=1e-3)
     assert _result_key(result) == _result_key(direct)
-
-
-@pytest.mark.extended
-def test_conventional_recell_re_expressions_are_unimodular_and_right_handed(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The tier's own invariant, guarded rather than left to downstream accident: every re-expression
-    # it applies is unimodular (|det| = 1, no volume change) and orientation-preserving (det = +1, no
-    # left-handed flip).  The FCC NaCl climb both lands via the tier and exercises its other firings
-    # (including the IT 44 -> 119 hop the review flagged as left-handed), so its applied set covers
-    # the guard.
-    applied = _capture_recell_applications(monkeypatch)
-    result = canonicalize(_expanded_p1(_SCRAMBLE_BATTERY["NaCl-225-fcc"]), tolerance=1e-3)
-    assert result.spacegroup.it_number == 225
-    assert applied  # the tier fired and applied at least one re-expression
-    assert all(operation.determinant() == 1 for operation in applied)
 
 
 def test_non_integer_centred_automorphisms_are_rejected_at_the_op_set_gate() -> None:

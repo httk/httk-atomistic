@@ -172,9 +172,14 @@ def test_terminal_flip_fires_on_a_nonempty_lift_path(monkeypatch: pytest.MonkeyP
     assert len(result.path) >= 1  # the terminal was reached through at least one lift hop
 
 
-@pytest.mark.extended
-def test_full_canonicalize_preserves_the_trigonal_pair_by_default() -> None:
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    # extended: the default contract; full: the normalized partner as well
+    [
+        pytest.param({}, 145, id="default", marks=pytest.mark.extended),
+        pytest.param({"preserve_chirality": False}, 144, id="normalized", marks=pytest.mark.full),
+    ],
+)
+def test_full_canonicalize_preserves_the_trigonal_pair_by_default(kwargs: dict[str, bool], expected: int) -> None:
     # Full breadth-first canonicalize on a general-position P3_2 input (its failed-lift BFS is slow).
-    asu = _p32()
-    assert canonicalize(asu).asu.spacegroup.it_number == 145
-    assert canonicalize(asu, preserve_chirality=False).asu.spacegroup.it_number == 144
+    assert canonicalize(_p32(), **kwargs).asu.spacegroup.it_number == expected

@@ -24,7 +24,7 @@ from _protonet_support import (
     random_net,
     raw_rows,
 )
-from conftest import TESTS_DIR, time_limit
+from conftest import PROFILE, TESTS_DIR, time_limit
 from test_protonet_canonical_api import CASES, _case
 from test_protonet_molecular import MOLECULAR, _described
 
@@ -193,7 +193,8 @@ def _check_numberings(blocks: list[list[int]], rows: list[tuple[int, int]], rng:
     "seed", [*range(8), *(pytest.param(seed, marks=pytest.mark.extended) for seed in range(8, 24))]
 )
 def test_numbering_shortcuts_match_the_baseline(seed: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    # 8 x 2500 = 20,000 cases in the normal profile, 16 x 31,250 = 500,000 more in the extended one
+    # 8 x 2500 = 20,000 cases in the normal profile; 16 x 625 = 10,000 more in the extended one, a
+    # prefix of each seed's 31,250 in the full one (500,000)
     reduced = 0
     leaf_first = protonet._leaf_first
 
@@ -205,7 +206,7 @@ def test_numbering_shortcuts_match_the_baseline(seed: int, monkeypatch: pytest.M
 
     monkeypatch.setattr(protonet, "_leaf_first", counted)
     rng = random.Random(f"numberings-{seed}")
-    cases = 2500 if seed < 8 else 31250
+    cases = 2500 if seed < 8 else PROFILE.scale(normal=625, full=31250)
     for k in range(cases):
         blocks, rows = _random_pairs(rng) if k % 4 == 0 else _leafy_pairs(rng)
         _check_numberings(blocks, rows, rng)
@@ -269,6 +270,10 @@ def _realisations(net: Any) -> set[tuple[Any, ...]]:
     return {(r.coset, r.classes, r.letters, r.number, r.gauge, r.cell) for r in net.realisations}
 
 
+# the extended profile draws the first 12 of each extended stream's 60 nets, the full profile all 60
+FRAGMENT_NETS = PROFILE.scale(normal=12, full=60)
+
+
 @pytest.mark.parametrize(
     "it,nets",
     [
@@ -279,7 +284,7 @@ def _realisations(net: Any) -> set[tuple[Any, ...]]:
 def test_search_matches_the_baseline_on_molecular_fragments(it: int, nets: int) -> None:
     tables, rng = _tables(it), random.Random(f"leafy-{it}-{nets}")
     fewer = 0
-    for _ in range(nets):
+    for _ in range(min(nets, FRAGMENT_NETS)):
         sites, rows, shapes, torsions = random_leafy_net(tables, rng)
         for chirality in (True, False):
             for own_bare in (False, True):
@@ -374,7 +379,9 @@ def _joining_component(tables: Any, rng: random.Random) -> tuple[tuple[str, ...]
     return tuple(letters), tuple(sorted(rows))
 
 
-@pytest.mark.parametrize("it", [12, 15, 62, pytest.param(225, marks=pytest.mark.extended)])
+@pytest.mark.parametrize(
+    "it", [12, 15, 62, pytest.param(225, marks=(pytest.mark.extended, pytest.mark.xdist_group("oracle-225")))]
+)
 def test_fragment_factorisation_matches_the_oracle_state_search(it: int, monkeypatch: pytest.MonkeyPatch) -> None:
     joins = 0
     join = protonet._join

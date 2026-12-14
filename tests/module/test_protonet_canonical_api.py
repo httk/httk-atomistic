@@ -533,18 +533,32 @@ def _unsearched(it: int, sites: list[Any], rows: list[Any], *, anonymous: bool) 
     return Protonetstructure._of(it, [(letter, species[cls]) for cls, letter in ordered], net, shapes, writable=False)
 
 
-@pytest.mark.parametrize("it", [2, 4, 10, 14, 15, 62])
-def test_unsearched_spellings_of_one_net_get_its_constructed_label(it: int) -> None:
+# P-1 takes one net kind per test (its five kinds together take ~30 s)
+P1BAR_KINDS = ("molecule", "chain along a", "chain along b", "layer in the ac plane", "molecule on an inversion centre")
+
+
+@pytest.mark.parametrize(
+    "it,kind",
+    [
+        *(pytest.param(2, kind, id=f"2-{kind}") for kind in P1BAR_KINDS),
+        *(pytest.param(it, None, id=str(it)) for it in (4, 10, 14, 15, 62)),
+    ],
+)
+def test_unsearched_spellings_of_one_net_get_its_constructed_label(it: int, kind: str | None) -> None:
     # the single search now starts from any spelling, not from the constructor's own-bare-key form:
     # random cosets (letters and rows), reference atoms, site numbering and row direction, and in the
     # monoclinic groups random cell changes; molecules, chains, layers and 3-periodic nets (P-1: chains
     # along a or b, in a kept cell, D7). Every spelling gets the former two-search path's value.
-    tables, rng = _tables(it), random.Random(f"unsearched-{it}")
+    tables, rng = _tables(it), random.Random(f"unsearched-{it}" if kind is None else f"unsearched-{it}-{kind}")
     general = max(tables.spacegroup.wyckoff, key=lambda w: (w.free_count, w.multiplicity)).letter
     sites = [("X", general), ("Y", general), ("Z", general)]
     sohncke = all(operation.determinant() > 0 for operation in tables.spacegroup.symmetry_operations)
     spellings = 0
-    for make in _kinds(it, rng).values():
+    kinds = _kinds(it, rng)
+    if kind is not None:
+        assert tuple(kinds) == P1BAR_KINDS  # the split covers every kind
+        kinds = {kind: kinds[kind]}
+    for make in kinds.values():
         rows = make()
         for chirality in (True, False):
             value = _unsearched(it, sites, rows, anonymous=False)
@@ -567,7 +581,7 @@ def test_unsearched_spellings_of_one_net_get_its_constructed_label(it: int) -> N
                     raw = _unsearched(it, *spelled, anonymous=anonymous)
                     assert canonical(raw, preserve_chirality=chirality, timeout=None) == want, (it, spelled)
                 spellings += 1
-    assert spellings >= 40
+    assert spellings >= (40 if kind is None else 8)
 
 
 # ---------------------------------------------------------------------------------------------

@@ -20,7 +20,12 @@ entries are already absolute.
 """
 
 import os
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 #: The ``tests/`` directory and the repository root, for tests that read repository files.
 TESTS_DIR = Path(__file__).resolve().parent
@@ -57,3 +62,47 @@ def time_limit(seconds: float, ceiling: float | None = None) -> float:
         scale = 1.0 if os.environ.get("CI", "").strip().lower() in ("", "0", "false") else 10.0
     scaled = seconds * scale
     return scaled if ceiling is None else min(scaled, ceiling)
+
+
+PROFILES = ("normal", "extended", "full")
+
+
+@dataclass(frozen=True)
+class Profile:
+    """The active test profile, from ``HTTK_TEST_PROFILE`` (``normal`` when unset)."""
+
+    name: str
+
+    def scale[T](self, *, normal: T, extended: T | None = None, full: T | None = None) -> T:
+        """Return the value for the active profile; a missing deeper value repeats the shallower one."""
+        values = [normal, normal if extended is None else extended]
+        values.append(values[-1] if full is None else full)
+        return values[PROFILES.index(self.name)]
+
+
+def _profile_name() -> str:
+    name = os.environ.get("HTTK_TEST_PROFILE", "").strip() or "normal"
+    if name not in PROFILES:
+        raise pytest.UsageError(f"HTTK_TEST_PROFILE must be one of {', '.join(PROFILES)}, not {name!r}")
+    return name
+
+
+_PARAMETER_SET = type(pytest.param(None))
+
+#: The active profile, importable at collection time for loop depths (``PROFILE.scale(...)``).
+PROFILE = Profile(_profile_name())
+
+
+def profiled(normal: Iterable[Any] = (), extended: Iterable[Any] = (), full: Iterable[Any] = ()) -> list[Any]:
+    """Return parametrize values: *normal* plain, *extended* marked ``extended``, *full* marked ``full``.
+
+    The markers select the values (the bare run deselects both, ``make test-extended`` deselects
+    ``full``); a value may be an existing ``pytest.param``, whose marks are kept.
+    """
+
+    def marked(value: Any, mark: pytest.MarkDecorator) -> Any:
+        if isinstance(value, _PARAMETER_SET):
+            return pytest.param(*value.values, marks=(*value.marks, mark), id=value.id)
+        return pytest.param(value, marks=mark)
+
+    return [*normal, *(marked(v, pytest.mark.extended) for v in extended), *(marked(v, pytest.mark.full) for v in full)]

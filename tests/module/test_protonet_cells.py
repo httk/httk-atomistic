@@ -16,7 +16,7 @@ import httk.core
 import protonet_reference as oracle
 import pytest
 from _protonet_support import letter_field, load_structure, raw_rows, reference_point, scramble
-from conftest import TESTS_DIR
+from conftest import PROFILE, TESTS_DIR, profiled
 from httk.core import FracVector
 
 from httk.atomistic import ASUStructure, Cell, Species, WyckoffSite
@@ -136,7 +136,9 @@ def harness(it: int, nets: int, moves: int, seed: str) -> dict[str, int]:
 # (1), (14): the prototype's harness, with every optimisation in place
 # ---------------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "it,nets,moves", _profile([(it, 1, 2) for it in MONOCLINIC], [(it, 5, 4) for it in MONOCLINIC])
+    # 2 nets per group in the extended profile, 5 in the full one
+    "it,nets,moves",
+    _profile([(it, 1, 2) for it in MONOCLINIC], [(it, PROFILE.scale(normal=2, full=5), 4) for it in MONOCLINIC]),
 )
 def test_nets_do_not_depend_on_the_cell(it: int, nets: int, moves: int) -> None:
     changed = harness(it, nets, moves, f"cells-{it}-{nets}")
@@ -539,10 +541,12 @@ def test_group_14_family_instance() -> None:
 
 @pytest.mark.parametrize(
     "members",
-    [
-        random.Random("family").sample(FAMILY, 3),
-        *(pytest.param(FAMILY[k::8], marks=pytest.mark.extended) for k in range(8)),
-    ],
+    profiled(
+        normal=[random.Random("family").sample(FAMILY, 3)],
+        # every 8th member (56) in the extended profile; the full one holds all 448 (its first slice repeats them)
+        extended=(pytest.param(FAMILY[::8][14 * k : 14 * k + 14], id=f"extended-{k + 1}of4") for k in range(4)),
+        full=(pytest.param(FAMILY[k::8], id=f"full-{k + 1}of8") for k in range(8)),
+    ),
 )
 def test_group_14_family_does_not_depend_on_the_cell(members: list[Any]) -> None:
     for member in members:

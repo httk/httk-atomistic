@@ -101,9 +101,10 @@ namespaces = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests/module"]
-addopts = "-n 16 -m 'not extended'"
+addopts = "-n 16 --dist loadgroup -m 'not extended and not full'"
 markers = [
   "extended: full-depth test case; selected only by the extended test profile",
+  "full: exhaustive, slow test case; selected only by the full profile (make test-full), never by automation",
   "timing: asserts a wall-clock limit; run serially after the parallel pass",
 ]
 

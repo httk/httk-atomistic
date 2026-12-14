@@ -4,11 +4,12 @@ import random
 from fractions import Fraction as F
 from functools import cache
 from itertools import product
+from pathlib import Path
 from typing import Any
 
 import httk.core
 import pytest
-from conftest import TESTS_DIR
+from conftest import TESTS_DIR, profiled
 from httk.core import FracVector
 
 from httk.atomistic import Cell, Spacegroup, Species, WyckoffSite
@@ -392,6 +393,12 @@ def _fixture_names() -> list[str]:
     ]
 
 
+def _profiled_fixtures(names: list[str], extended: set[int | str]) -> list[Any]:
+    """Parametrize *names*: the ``cod/`` names and structreading group numbers in *extended* extended, the rest full."""
+    chosen = [n for n in names if (int(Path(n).stem) if n.startswith("structreading/") else n) in extended]
+    return profiled(extended=chosen, full=[name for name in names if name not in chosen])
+
+
 def _fixture(name: str, *, precise: bool = False, bonded: bool = False) -> ASUStructure:
     """A fixture in its standard setting; with ``precise`` its coordinate precision, with ``bonded`` its bonds."""
     try:
@@ -411,8 +418,13 @@ def _fixture(name: str, *, precise: bool = False, bonded: bool = False) -> ASUSt
     )
 
 
-@pytest.mark.extended
-@pytest.mark.parametrize("name", _fixture_names())
+# extended: groups 1-15, every third COD fixture and the listed groups (all systems and centrings); full: every fixture
+_RANDOM_CELL_EXTENDED: set[int | str] = {*range(1, 16), 16, 22, 38, 47, 62, 63, 70, 71, 88, 99, 123, 139, 143, 148}
+_RANDOM_CELL_EXTENDED |= {166, 186, 194, 198, 216, 221, 225, 227, 229}
+_RANDOM_CELL_EXTENDED |= set(sorted(name for name in _fixture_names() if name.startswith("cod/"))[::3])
+
+
+@pytest.mark.parametrize("name", _profiled_fixtures(_fixture_names(), _RANDOM_CELL_EXTENDED))
 def test_fixture_refined_label_is_bare_label_in_random_cells(name: str) -> None:
     structure = _fixture(name)
     _assert_cell_independent(structure, random.Random(name), 6 if structure.spacegroup.it_number == 2 else 2)
@@ -765,11 +777,16 @@ def _sohncke_fixtures() -> list[str]:
     return [*names, "cod/3000362.cif", "cod/4326344.cif", "cod/7219102.cif"]
 
 
-@pytest.mark.extended
-@pytest.mark.parametrize("name", _sohncke_fixtures())
+# extended: the 11 enantiomorphic pairs, the origin-shift groups 80, 98, 210 and the COD fixtures
+_SOHNCKE_EXTENDED: set[int | str] = {76, 78, 91, 95, 92, 96, 144, 145, 151, 153, 152, 154, 169, 170, 171, 172, 178}
+_SOHNCKE_EXTENDED |= {179, 180, 181, 212, 213, 80, 98, 210, "cod/3000362.cif", "cod/4326344.cif", "cod/7219102.cif"}
+
+
+@pytest.mark.parametrize("name", _profiled_fixtures(_sohncke_fixtures(), _SOHNCKE_EXTENDED))
 def test_preserve_chirality_false_identifies_the_hands_of_every_sohncke_fixture(name: str) -> None:
-    # every Sohncke group among the structreading fixtures (numbered by group), including I4_1,
-    # I4_122 and F4_132, where the normalizing inversion needs an origin shift; the mirror image is
+    # the Sohncke structreading fixtures (numbered by group): the extended profile covers every
+    # enantiomorphic pair and the origin-shift groups, the full profile every fixture; including
+    # I4_1, I4_122 and F4_132, where the normalizing inversion needs an origin shift; the mirror image is
     # the same fractions in the negated basis (inverting the coordinates through the origin would
     # leave the group there). Bare and refined labels agree, and both representatives are right-handed
     asu = _fixture(name, precise=True)

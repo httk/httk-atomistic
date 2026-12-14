@@ -19,7 +19,7 @@ from _protonet_support import (
     scramble,
     synthetic_sweep,
 )
-from conftest import TESTS_DIR
+from conftest import TESTS_DIR, profiled
 
 from httk.atomistic.models.bareprototype.bareprototype import BarePrototype
 from httk.atomistic.symmetry._wyckoff_actions import compile_wyckoff_action
@@ -169,6 +169,20 @@ def _profile(normal: tuple[Any, ...], extended: tuple[Any, ...]) -> list[Any]:
     return [*normal, *(pytest.param(value, marks=pytest.mark.extended) for value in extended)]
 
 
+# The oracle builds its tables of 225 in ~40 s and of 227 in ~23 s (2 ~580 s and 47 ~320 s are full
+# only): the tests needing one share an xdist group, so each worker builds it once (lru_cache by number).
+ORACLE_GROUPS: dict[Any, str] = {
+    **dict.fromkeys((225, "nacl", "nacl-exchanged", "structreading/225.cif"), "oracle-225"),
+    **dict.fromkeys((227, "diamond", "structreading/227.cif"), "oracle-227"),
+}
+
+
+def _oracle_grouped(values: tuple[Any, ...]) -> list[Any]:
+    return [
+        pytest.param(v, marks=pytest.mark.xdist_group(ORACLE_GROUPS[v])) if v in ORACLE_GROUPS else v for v in values
+    ]
+
+
 # ---------------------------------------------------------------------------------------------
 # tables
 # ---------------------------------------------------------------------------------------------
@@ -184,7 +198,9 @@ def test_tables_identity_and_site_symmetry_orders(it: int) -> None:
         assert len(info.H) * info.multiplicity == tables.nops
 
 
-@pytest.mark.parametrize("it", _profile((1, 4, 34, 62, 167, 186), (2, 225, 227)))
+@pytest.mark.parametrize(
+    "it", profiled(normal=(1, 4, 34, 62, 167, 186), extended=_oracle_grouped((225, 227)), full=(2,))
+)
 def test_cosets_match_oracle(it: int) -> None:
     tables, reference = _tables(it), oracle.tables(it)
     assert tables.mulk == reference.mulk and tables.invk == reference.invk
@@ -221,9 +237,11 @@ def _signature(tables: Any, coset: Any) -> tuple[tuple[str, ...], tuple[int, ...
 
 
 CLOSURE_GROUPS = (1, 2, 10, 12, 14, 34, 62)
+# every second other group in the extended profile, the rest in the full one (likewise in the sweeps below)
+CLOSURE_OTHERS = tuple(n for n in range(1, 231) if n not in CLOSURE_GROUPS)
 
 
-@pytest.mark.parametrize("it", _profile(CLOSURE_GROUPS, tuple(n for n in range(1, 231) if n not in CLOSURE_GROUPS)))
+@pytest.mark.parametrize("it", profiled(CLOSURE_GROUPS, CLOSURE_OTHERS[::2], CLOSURE_OTHERS[1::2]))
 def test_actions_close_in_signature(it: int) -> None:
     # every product of two equivalent descriptions has the signature of one of them modulo the group
     # (whose elements relabel the operations by conjugation); shears have infinite order, so in
@@ -403,7 +421,7 @@ EXPECTED_CLASSES = {
     "pdse2": ("Se", "Pd"),
     "p21-chain": ("B", "A"),
 }
-# the oracle needs 20-120 s to build its tables for these groups (225, 227, 2)
+# the oracle builds its tables of 225 (nacl) in ~40 s, 227 (diamond) ~23 s, 2 (pminus1-centre, full) ~580 s
 SLOW_ORACLE = ("nacl", "nacl-exchanged", "diamond", "pminus1-centre")
 
 
@@ -432,7 +450,14 @@ def test_case_net_and_round_trip(name: str) -> None:
         )
 
 
-@pytest.mark.parametrize("name", _profile(tuple(n for n in CASES if n not in SLOW_ORACLE), SLOW_ORACLE))
+@pytest.mark.parametrize(
+    "name",
+    profiled(
+        normal=tuple(n for n in CASES if n not in SLOW_ORACLE),
+        extended=_oracle_grouped(("nacl", "nacl-exchanged", "diamond")),
+        full=("pminus1-centre",),
+    ),
+)
 def test_case_matches_oracle(name: str) -> None:
     it, sites, _, _, rows, _ = _case(name)
     _assert_matches_oracle(_canonical_net(it, sites, rows), _oracle(name))
@@ -482,12 +507,21 @@ FIXTURE_EXTENDED = (
     "cod/1509425.cif",
     *(f"structreading/{n}.cif" for n in (12, 14, 47, 129, 139, 148, 166, 194, 221, 225, 227, 229)),
 )
+# full profile only: 47's oracle tables take ~320 s, 129 and 148 repeat lattices 139 and 166 cover
+FIXTURE_FULL = tuple(f"structreading/{n}.cif" for n in (47, 129, 148))
 # The box search of the first brief failed 31 % (34) and 22 % (61) of these draws: 25 draws catch it
 # with probability above 0.99.
 FIXTURE_DRAWS = {"structreading/34.cif": 25, "structreading/61.cif": 25}
 
 
-@pytest.mark.parametrize("path", _profile(FIXTURE_NORMAL, FIXTURE_EXTENDED))
+@pytest.mark.parametrize(
+    "path",
+    profiled(
+        normal=FIXTURE_NORMAL,
+        extended=_oracle_grouped(tuple(f for f in FIXTURE_EXTENDED if f not in FIXTURE_FULL)),
+        full=FIXTURE_FULL,
+    ),
+)
 def test_fixture_matches_oracle_and_is_invariant(path: str) -> None:
     loaded = load_structure(str(FIXTURES / path))
     assert loaded is not None, "fixture must be an ordered element-pure standard-setting structure"
@@ -523,10 +557,11 @@ SWEEP_WIDE = tuple(sorted(random.Random(0).sample([n for n in range(3, 231) if n
 
 @pytest.mark.parametrize(
     "it,nets,scrambles",
-    [
-        *((it, 2, 2) for it in SWEEP_GROUPS),
-        *(pytest.param(it, 30, 4, marks=pytest.mark.extended) for it in SWEEP_GROUPS + SWEEP_WIDE),
-    ],
+    profiled(
+        [(it, 2, 2) for it in SWEEP_GROUPS],
+        [pytest.param(it, 30, 4) for it in (SWEEP_GROUPS + SWEEP_WIDE)[::2]],
+        [pytest.param(it, 30, 4) for it in (SWEEP_GROUPS + SWEEP_WIDE)[1::2]],
+    ),
 )
 def test_random_nets_are_description_invariant(it: int, nets: int, scrambles: int) -> None:
     def net(sites: Any, rows: Any) -> Any:
@@ -544,10 +579,11 @@ SOHNCKE = tuple(
 
 @pytest.mark.parametrize(
     "it,nets,scrambles",
-    [
-        *((it, 2, 2) for it in (4, 19, 80, 208)),
-        *(pytest.param(it, 6, 3, marks=pytest.mark.extended) for it in SOHNCKE),
-    ],
+    profiled(
+        [(it, 2, 2) for it in (4, 19, 80, 208)],
+        [pytest.param(it, 6, 3) for it in SOHNCKE[::2]],
+        [pytest.param(it, 6, 3) for it in SOHNCKE[1::2]],
+    ),
 )
 def test_random_nets_identify_the_hands_without_preserve_chirality(it: int, nets: int, scrambles: int) -> None:
     # improper descriptions (the mirror image) included: preserve_chirality=False gives them the same net
@@ -584,7 +620,7 @@ SOHNCKE_NET_FIXTURES = (
 
 @pytest.mark.parametrize(
     "path",
-    _profile(("structreading/154.cif", "structreading/208.cif"), SOHNCKE_NET_FIXTURES),
+    profiled(("structreading/154.cif", "structreading/208.cif"), SOHNCKE_NET_FIXTURES[::2], SOHNCKE_NET_FIXTURES[1::2]),
 )
 def test_mirror_image_of_a_sohncke_fixture_has_the_same_net_without_preserve_chirality(path: str) -> None:
     loaded = load_structure(str(FIXTURES / path))
