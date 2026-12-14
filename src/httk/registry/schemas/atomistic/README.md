@@ -147,6 +147,6 @@ property definitions from <https://schemas.httk.org> (the `HTTK_DEFS` list in
 the Makefile names them as `<section>/<name>`; basenames are kept). These are
 the only source tasks that use the network; ordinary builds and tests read the
 committed copies offline. After a refresh, run `make test`
-(`tests/test_symmetry_entries.py` asserts that each definition still carries a
+(`tests/module/test_symmetry_entries.py` asserts that each definition still carries a
 `schemas.httk.org` `$id`), review the diff, and re-commit only intended version
 changes.

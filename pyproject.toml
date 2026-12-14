@@ -100,6 +100,7 @@ namespaces = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests/module"]
 addopts = "-n 16 -m 'not extended'"
 markers = [
   "extended: full-depth test case; selected only by the extended test profile",

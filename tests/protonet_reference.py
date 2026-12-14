@@ -23,7 +23,7 @@ Vocabulary
 The minimum over all reference-atom choices is found exactly (integer lattice arithmetic, no search
 range).  An earlier version searched a +-1 / +-2 lattice box and could miss the minimum.
 
-Test copy: this is the oracle for tests/test_protonet_canonical.py, copied from the workspace
+Test copy: this is the oracle for tests/module/test_protonet_canonical.py, copied from the workspace
 docs/protonet_followup/protonet_reference.py with only ruff formatting and this note added.
 Follow-up 5 (shapes) was ported by the P-b implementation agent from the design note
 FU5_SHAPES_NOTE.md: bond counts from exact neighbour points, the listing order (B5) and the

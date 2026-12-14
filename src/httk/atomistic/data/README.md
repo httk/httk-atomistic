@@ -30,7 +30,7 @@ For an entry `affine_transformation` with matrix `M`, the basis convention is
 representative (`first_orbit`) branch, in parent coordinates, to a point on the child
 position's representative branch, in child coordinates. It is the inverse of the entry map
 composed with an operation of the parent group, so a round trip lands on the parent orbit,
-not necessarily on the starting point, as pinned by `tests/test_subgroup_representation.py`.
+not necessarily on the starting point, as pinned by `tests/module/test_subgroup_representation.py`.
 
 ## What is in `symmetry_basics.json.gz`
 
@@ -43,7 +43,7 @@ is `0,y,1/4` in the reference setting `15:b1` but `1/4,0,z` in `15:c1`.
 All numeric values are exact rational **strings** (`"1/8"`, `"-1"`), never floats, so
 everything downstream stays exact.
 
-Two properties this package relies on, both verified in `tests/test_symmetry_data.py`:
+Two properties this package relies on, both verified in `tests/module/test_symmetry_data.py`:
 
 - `len(wyckoff[i].orbit) == multiplicity` for every entry, with centering translations
   already folded in and the orbit already deduplicated. Expansion is therefore a plain
@@ -100,7 +100,7 @@ There is no build-time or tooling dependency on data-generators. When a new upst
 release should be adopted, copy the six canonical `.json.gz` files from the upstream
 `data/` directory into this directory byte-for-byte, review the diff (including the
 version and attribution headers), update the table and version above, and re-run
-`tests/test_symmetry_data.py`, which asserts the record counts and structural
+`tests/module/test_symmetry_data.py`, which asserts the record counts and structural
 invariants documented above.
 
 A refresh can change which orbit branch is a position's representative (`first_orbit`).

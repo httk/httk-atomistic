@@ -4,7 +4,7 @@ The vendored tables contain maximal subgroup relations and their standard-settin
 transformations for all 230 space-group types. Only those one-hop relations are
 tabulated; closures and the inverted supergroup graph are derived here.
 
-The split-affine convention pinned by ``tests/test_subgroups.py`` is that a
+The split-affine convention pinned by ``tests/module/test_subgroups.py`` is that a
 :class:`WyckoffSplitPiece` operation maps a parent standard-setting coordinate directly
 to a child standard-setting coordinate. The tabulated
 :class:`SubgroupTransform` operation has matrix ``M`` with the child basis on the

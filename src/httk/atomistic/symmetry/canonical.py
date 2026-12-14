@@ -67,7 +67,7 @@ def _preconditioned_p1(view: UnitcellStructureView) -> ASUStructure:
     orientation that :func:`_canonical_without_bfs` runs.  This does not fully canonicalize -- an
     origin shift still moves the wrapped coordinates, and a degenerate Niggli cell can settle on
     equivalent-but-distinct bases -- so it is a cheap stabilizer, not a normal form; the P1 invariance
-    batteries (``tests/test_lift_p1.py``) are the evidence that it suffices for recognition.
+    batteries (``tests/module/test_lift_p1.py``) are the evidence that it suffices for recognition.
     """
     reduced = _niggli_reduced_entry(_exact_p1(view))
     sites = sorted(

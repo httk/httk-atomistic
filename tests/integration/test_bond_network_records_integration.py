@@ -1,0 +1,183 @@
+"""Tests from ``test_bond_network_records.py`` that need *httk-store*."""
+
+import contextlib
+import gzip
+import os
+import shutil
+import uuid
+from collections.abc import Callable, Iterator
+from fractions import Fraction as F
+from pathlib import Path
+from typing import Any
+
+import httk.store  # noqa: F401  (a missing sibling fails collection)
+import pytest
+from httk.core.storage import content_id
+from test_bond_network_records import ALL, FIXTURES, RECORDS, _record_type, _rocksalt, _sources, _variants, _with
+
+from httk.atomistic import (
+    BondSource,
+    UnitcellStructureView,
+)
+from httk.atomistic.storage.records import (
+    ASUStructureRecord,
+    UnitcellStructureRecord,
+    _structure_from_record,
+)
+
+
+# ---------------------------------------------------------------------------------------------
+# stores
+# ---------------------------------------------------------------------------------------------
+@pytest.fixture(params=["sqlite", "duckdb", "mongo"])
+def store(request: pytest.FixtureRequest) -> Iterator[Any]:
+    from httk.store import EntryIdScheme
+
+    ids = EntryIdScheme("httk.test", "1")
+    if request.param in ("sqlite", "duckdb"):
+        pytest.importorskip("sqlalchemy")
+        if request.param == "duckdb":
+            pytest.importorskip("duckdb_engine")
+        from httk.store import Backend, SqlStore
+
+        with getattr(Backend, request.param)() as database:
+            yield SqlStore(database, entry_ids=ids, entry_records=RECORDS)
+        return
+    uri = os.environ.get("HTTK_TEST_MONGODB_URI")
+    if not uri:
+        pytest.skip("HTTK_TEST_MONGODB_URI is not set")
+    pymongo = pytest.importorskip("pymongo")
+    from httk.store.backend.mongo import MongoDatabase, MongoStore
+
+    client = pymongo.MongoClient(uri, serverSelectionTimeoutMS=1000)
+    name = f"httk_test_{uuid.uuid4().hex}"
+    try:
+        client.admin.command("ping")
+    except Exception as error:
+        client.close()
+        pytest.skip(f"MongoDB test server is unreachable: {error}")
+    try:
+        yield MongoStore(MongoDatabase(client, name), entry_ids=ids, entry_records=RECORDS)
+    finally:
+        client.drop_database(name)
+        client.close()
+
+
+def test_a_store_round_trips_every_record_type_with_networks_and_sources(store: Any) -> None:
+    for make in ALL.values():
+        for value in _variants(make()):
+            sid = store.save(value)
+            for fetched in (store.fetch(_record_type(value), sid, eager=True), store.fetch(_record_type(value), sid)):
+                back = _structure_from_record(fetched)
+                assert back == value and _sources(back.bonds) == _sources(value.bonds)
+                assert content_id(fetched) == content_id(value)
+
+
+def test_equal_networks_with_different_sources_both_save(store: Any) -> None:
+    # two different crystals with the same unit-cell network: the network row is shared, the sources are not
+    first = _with(UnitcellStructureView(_rocksalt()).unview(), None, BondSource(software="one"))
+    second = _with(UnitcellStructureView(_rocksalt(F(560, 100))).unview(), None, BondSource(software="two"))
+    assert first.bonds == second.bonds and content_id(first) != content_id(second)
+    for value in (first, second):
+        back = _structure_from_record(store.fetch(UnitcellStructureRecord, store.save(value), eager=True))
+        assert back.bonds is not None and back.bonds.source == value.bonds.source
+
+
+def test_resaving_equal_content_with_another_source_raises(store: Any) -> None:
+    from httk.store.store_common import EntryMetadataConflictError
+
+    for make in ALL.values():
+        value = _with(make(), None, BondSource(software="one"))
+        other = _with(value, None, BondSource(software="two"))
+        record_type = _record_type(value)
+        sid = store.save(value)
+        with pytest.raises(EntryMetadataConflictError, match="bonds_source"):
+            store.save(other)
+        with pytest.raises(EntryMetadataConflictError, match="bonds_source"):
+            store.replace(store.fetch(record_type, sid), other)
+        if hasattr(store, "bulk_ingest"):
+            with pytest.raises(EntryMetadataConflictError, match="bonds_source"), store.bulk_ingest() as bulk:
+                bulk.save(other)
+        stored = _structure_from_record(store.fetch(record_type, sid, eager=True)).bonds
+        assert stored is not None and stored.source == BondSource(software="one")
+
+
+# ---------------------------------------------------------------------------------------------
+# a develop-era (protocol-3) store predating the standard links cannot be upgraded
+# ---------------------------------------------------------------------------------------------
+# Built at httk-atomistic a2db444 (httk-core 6cbb302, httk-store d4ed802) by integration/build_a2db444_store.py,
+# one fixture per backend with the same entries (see fixtures/stores/README.md).
+
+
+@contextlib.contextmanager
+def _a2db444(backend: str, tmp_path: Path) -> Iterator[Callable[[bool], contextlib.AbstractContextManager[Any]]]:
+    """Restore the a2db444 fixture of ``backend`` and yield a function opening it (with or without ``upgrade``)."""
+    from httk.store import EntryIdScheme
+
+    ids = EntryIdScheme("httk.test", "1")
+    fixture = FIXTURES / "stores" / f"a2db444_domain_networks.{backend if backend != 'mongo' else 'mongo.json'}.gz"
+    if backend in ("sqlite", "duckdb"):
+        pytest.importorskip("sqlalchemy")
+        if backend == "duckdb":
+            pytest.importorskip("duckdb_engine")
+        from httk.store import Backend, SqlStore
+
+        path = tmp_path / f"a2db444.{backend}"
+        with gzip.open(fixture) as source, path.open("wb") as target:
+            shutil.copyfileobj(source, target)
+
+        @contextlib.contextmanager
+        def sql(upgrade: bool) -> Iterator[Any]:
+            with getattr(Backend, backend)(path) as database:
+                yield SqlStore(database, entry_ids=ids, entry_records=RECORDS, upgrade=upgrade)
+
+        yield sql
+        return
+    uri = os.environ.get("HTTK_TEST_MONGODB_URI")
+    if not uri:
+        pytest.skip("HTTK_TEST_MONGODB_URI is not set")
+    pymongo = pytest.importorskip("pymongo")
+    from bson import json_util
+    from httk.store.backend.mongo import MongoDatabase, MongoStore
+
+    client = pymongo.MongoClient(uri, serverSelectionTimeoutMS=1000)
+    name = f"httk_test_{uuid.uuid4().hex}"
+    try:
+        client.admin.command("ping")
+    except Exception as error:
+        client.close()
+        pytest.skip(f"MongoDB test server is unreachable: {error}")
+    try:
+        with gzip.open(fixture, "rt") as handle:
+            dump = json_util.loads(handle.read())
+        for collection, content in dump.items():
+            if content["documents"]:
+                client[name][collection].insert_many(content["documents"])
+            else:
+                client[name].create_collection(collection)
+            for index in content["indexes"]:
+                if index["name"] != "_id_":
+                    options = {key: value for key, value in index.items() if key not in ("v", "key", "ns")}
+                    client[name][collection].create_index(list(index["key"].items()), **options)
+
+        @contextlib.contextmanager
+        def mongo(upgrade: bool) -> Iterator[Any]:
+            yield MongoStore(MongoDatabase(client, name), entry_ids=ids, entry_records=RECORDS, upgrade=upgrade)
+
+        yield mongo
+    finally:
+        client.drop_database(name)
+        client.close()
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "duckdb", "mongo"])
+def test_an_old_store_without_the_standard_links_must_be_rebuilt(backend: str, tmp_path: Path) -> None:
+    from httk.store.storage_layout import StorageLayoutUpgradeRequiredError
+
+    with _a2db444(backend, tmp_path) as opened:
+        for upgrade in (False, True):
+            with (
+                pytest.raises(StorageLayoutUpgradeRequiredError, match="not additive, rebuild the store"),
+                opened(upgrade) as store,
+            ):
+                store.fetch(ASUStructureRecord, 1)

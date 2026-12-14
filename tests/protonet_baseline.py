@@ -1,7 +1,7 @@
 # The protonet search before the exact speed-ups (pattern bound, lazy twin expansion, collapsed leaf
 # twins, leaf-first reduction), kept verbatim as an oracle: a copy of
 # httk.atomistic.symmetry.protonet at commit 818ff64, the code whose results must not change.
-# Only these comment lines were added; tests/test_protonet_search_exactness.py compares against it.
+# Only these comment lines were added; tests/module/test_protonet_search_exactness.py compares against it.
 """Canonical symmetric bonding nets on top of a bare prototype (private).
 
 An *element* ``(k, n1, n2, n3)`` is operation ``k`` (0-based branch of the standard setting's

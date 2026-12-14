@@ -850,7 +850,7 @@ from the baseline (or from `shapes=`, one symbol or `None` per input site) and
 returns the constructor's value, with the net canonicalized. Bonds may carry any integer
 translation, so the free parameters need not be reduced into [0, 1). The
 asymmetric unit is the vendored COD entry; the label is pinned by
-`tests/test_protonet_canonical_api.py`.
+`tests/module/test_protonet_canonical_api.py`.
 
 ```python
 from fractions import Fraction as F

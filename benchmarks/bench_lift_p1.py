@@ -1,6 +1,7 @@
 """Run the exhaustive P1 scramble invariance benchmark."""
 
 import runpy
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,9 @@ from typing import Any
 
 def main() -> int:
     """Run the correctness battery and report its elapsed time."""
-    test_support: dict[str, Any] = runpy.run_path(Path(__file__).resolve().parents[1] / "tests" / "test_lift_p1.py")
+    tests = Path(__file__).resolve().parents[1] / "tests"
+    sys.path.insert(0, str(tests))  # test_lift_p1 imports tests/conftest.py
+    test_support: dict[str, Any] = runpy.run_path(tests / "module" / "test_lift_p1.py")
     canonicalize = test_support["canonicalize"]
     asu_structure = test_support["ASUStructure"]
     cell = test_support["Cell"]

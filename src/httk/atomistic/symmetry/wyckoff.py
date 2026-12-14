@@ -6,7 +6,7 @@ symmetry-equivalent atoms. This module goes both ways between free parameters an
 coordinates, entirely over the rationals.
 
 Two properties of the vendored tables make this much simpler than it looks, both asserted
-in ``tests/test_symmetry_data.py``:
+in ``tests/module/test_symmetry_data.py``:
 
 * Each Wyckoff position's ``orbit`` is already the **complete, deduplicated** list of
   affine maps, of length exactly ``multiplicity``, with centering translations folded in.
