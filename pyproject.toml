@@ -137,7 +137,7 @@ include = ["src", "examples"]
 # The examples import httk as an installed package would; point pyright at the
 # in-tree sources so they resolve without relying on an editable install.
 extraPaths = ["src"]
-venvPath = ".."
+venvPath = "../.."
 venv = ".venv"
 reportMissingImports = true
 
