@@ -50,6 +50,7 @@ import itertools
 import logging
 import math
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
@@ -2356,84 +2357,142 @@ def _integer_determinant(rows: tuple[tuple[int, ...], ...]) -> int:
     return a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
 
 
-@lru_cache(maxsize=50_000)
-def _search_conventional_basis(
-    gram: tuple[tuple[Fraction, ...], ...], system: str
-) -> tuple[tuple[int, ...], ...] | None:
-    """Return a canonical integer basis of ``gram``'s lattice meeting the system's exact metric.
+# The conventional-basis searches enumerate integer coordinates in [-_BASIS_BOUND, _BASIS_BOUND]^3.
+_BASIS_BOUND = 5
+_BASIS_BOX = tuple(n for n in itertools.product(range(-_BASIS_BOUND, _BASIS_BOUND + 1), repeat=3) if any(n))
 
-    The lattice is the candidate parent lattice ``inv(M^T)*B_child`` (as its exact rational gram);
-    the returned rows are integer coordinates on it whose cell satisfies the parent crystal system's
-    :func:`_metric_requirements` exactly.  Enumeration is a bounded exact short-vector search --
-    ``bound`` 5 was what the trigonal Bi case needed in the parameterization these grams use, kept as
-    a documented bounded search rather than a proven radius.  The choice is deterministic: least
-    ``(abs(det), row-order squared lengths, rows)``, then flipped to a right-handed (positive
-    determinant) basis so the applied re-expression is orientation-preserving.  ``None`` when no such
-    basis is found in the bound.
+
+def _integer_gram(gram: tuple[tuple[Fraction, ...], ...]) -> tuple[tuple[int, ...], ...]:
+    """Return the exact ``gram`` scaled by a positive factor to coprime integers.
+
+    The conventional-basis searches take this form: a positive rescaling preserves every test they
+    make (zero products, equal lengths, ``2 * product == -length``, the norm order) and their results
+    are integer coordinates, so they run in integer arithmetic and lattices that differ only by
+    scale share one cache entry.
+    """
+    scale = math.lcm(*(value.denominator for row in gram for value in row))
+    scaled = tuple(tuple(int(value * scale) for value in row) for row in gram)
+    divisor = math.gcd(*(value for row in scaled for value in row))
+    return tuple(tuple(value // divisor for value in row) for row in scaled)
+
+
+def _dot(left: tuple[int, ...], right: tuple[int, ...]) -> int:
+    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
+
+
+def _perpendicular_multiples(left: tuple[int, ...], right: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
+    """Return the candidate ``c`` axes perpendicular to both ``left`` and ``right``, as box vectors.
+
+    For non-parallel ``left`` and ``right`` these are exactly the box vectors ``n`` with
+    ``left . n == right . n == 0``: the integer multiples of the primitive cross product, clipped to
+    the box.  Parallel (or zero) ``left`` and ``right`` give ``()``: they come from parallel basis rows
+    ``a`` and ``b``, where every ``c`` makes a singular basis.
+    """
+    cross = (
+        left[1] * right[2] - left[2] * right[1],
+        left[2] * right[0] - left[0] * right[2],
+        left[0] * right[1] - left[1] * right[0],
+    )
+    if not any(cross):
+        return ()
+    divisor = math.gcd(*cross)
+    step = tuple(value // divisor for value in cross)
+    reach = min(_BASIS_BOUND // abs(value) for value in step if value)
+    return tuple(tuple(k * value for value in step) for k in range(-reach, reach + 1) if k)
+
+
+def _metric_bases(gram: tuple[tuple[int, ...], ...], system: str, *, long_c: bool) -> list[tuple[tuple[int, ...], ...]]:
+    """Return every integer basis on ``gram``'s lattice meeting the system's exact metric, in canonical order.
+
+    ``gram`` is an exact Gram in :func:`_integer_gram` form.  The rows ``(a, b, c)`` are box vectors
+    whose cell satisfies :func:`_metric_requirements` exactly, with ``a`` and ``b`` among the short
+    vectors (the ten smallest distinct norms in the box).  ``c`` is a short vector too, unless
+    ``long_c`` and the system fixes ``c`` perpendicular to both ``a`` and ``b``: then it ranges over
+    the whole box.
+    Canonical order is ``(abs(det), row-order squared lengths, rows)``, a total order.
     """
     equal_lengths, fixed_angles = _metric_requirements(system)
     if not equal_lengths and not fixed_angles:
-        return None
-    everything = [n for n in itertools.product(range(-5, 6), repeat=3) if any(n)]
-    everything.sort(key=lambda n: (_bilinear(gram, n, n), n))
-    norms = sorted({_bilinear(gram, n, n) for n in everything})
-    cap = norms[min(len(norms) - 1, 9)]
-    short = [n for n in everything if _bilinear(gram, n, n) <= cap]
+        return []
+    # ``products[n]`` is the row vector ``n^T G``, so ``products[u] . v`` is the bilinear form ``u^T G v``.
+    products = {
+        n: tuple(n[0] * gram[0][j] + n[1] * gram[1][j] + n[2] * gram[2][j] for j in range(3)) for n in _BASIS_BOX
+    }
+    norms = {n: _dot(product, n) for n, product in products.items()}
+    distinct_norms = sorted(set(norms.values()))
+    cap = distinct_norms[min(len(distinct_norms) - 1, 9)]
+    short = sorted((n for n in _BASIS_BOX if norms[n] <= cap), key=lambda n: (norms[n], n))
     right = Fraction(90)
-    # Every target system that reaches here has alpha = beta = 90 (parents are orthorhombic or more
-    # symmetric), so the c axis is perpendicular to whichever earlier axes those angles name -- a
-    # precomputed perpendicular set keeps the innermost loop to genuine candidates instead of all of
-    # ``short``, which is what makes the exact search tractable inside the breadth-first search.
-    perpendicular = {vector: {other for other in short if _bilinear(gram, vector, other) == 0} for vector in short}
     c_perpendicular_to_a = any(index == 1 and degrees == right for index, degrees in fixed_angles)
     c_perpendicular_to_b = any(index == 0 and degrees == right for index, degrees in fixed_angles)
     basal_angles = tuple((index, degrees) for index, degrees in fixed_angles if index == 2)
+    # With only one perpendicularity (monoclinic: c perpendicular to b), precomputed perpendicular
+    # sets keep the innermost loop to genuine candidates instead of all of ``short``.
+    perpendicular = (
+        {vector: [other for other in short if _dot(products[vector], other) == 0] for vector in short}
+        if c_perpendicular_to_a != c_perpendicular_to_b
+        else {}
+    )
 
     def angle_ok(rows: tuple[tuple[int, ...], ...], index: int, degrees: Fraction) -> bool:
         first, second = ((1, 2), (0, 2), (0, 1))[index]
-        product = _bilinear(gram, rows[first], rows[second])
+        product = _dot(products[rows[first]], rows[second])
         if degrees == right:
             return product == 0
-        length = _bilinear(gram, rows[first], rows[first])
-        return 2 * product == -length and length == _bilinear(gram, rows[second], rows[second])
+        length = norms[rows[first]]
+        return 2 * product == -length and length == norms[rows[second]]
 
-    best: tuple[tuple[Any, ...], tuple[tuple[int, ...], ...]] | None = None
+    found: list[tuple[tuple[int, ...], ...]] = []
     for a in short:
         _checkpoint()
-        length_a = _bilinear(gram, a, a)
         for b in short:
             # Prune on the constraints that involve only the first two axes before the c loop.
             _checkpoint()
-            if (0, 1) in equal_lengths and _bilinear(gram, b, b) != length_a:
+            if (0, 1) in equal_lengths and norms[b] != norms[a]:
                 continue
             if any(not angle_ok((a, b, a), index, degrees) for index, degrees in basal_angles):
                 continue
-            candidates: Any = short
-            if c_perpendicular_to_a:
-                candidates = perpendicular[a]
-            if c_perpendicular_to_b:
-                candidates = candidates & perpendicular[b] if c_perpendicular_to_a else perpendicular[b]
+            candidates: Sequence[tuple[int, ...]]
+            if c_perpendicular_to_a and c_perpendicular_to_b:
+                # The c axes perpendicular to both a and b lie on one lattice line: no box scan needed.
+                candidates = _perpendicular_multiples(products[a], products[b])
+                if not long_c:
+                    candidates = [c for c in candidates if norms[c] <= cap]
+            elif c_perpendicular_to_a or c_perpendicular_to_b:
+                candidates = perpendicular[a if c_perpendicular_to_a else b]
+            else:
+                candidates = short
             for c in candidates:
-                _checkpoint()
-                rows: tuple[tuple[int, ...], ...] = (a, b, c)
+                rows = (a, b, c)
                 if _integer_determinant(rows) == 0:
                     continue
-                if not all(
-                    _bilinear(gram, rows[i], rows[i]) == _bilinear(gram, rows[j], rows[j]) for i, j in equal_lengths
-                ):
+                if not all(norms[rows[i]] == norms[rows[j]] for i, j in equal_lengths):
                     continue
                 if not all(angle_ok(rows, index, degrees) for index, degrees in fixed_angles):
                     continue
-                key = (
-                    abs(_integer_determinant(rows)),
-                    tuple(_bilinear(gram, rows[k], rows[k]) for k in range(3)),
-                    rows,
-                )
-                if best is None or key < best[0]:
-                    best = (key, rows)
-    if best is None:
+                found.append(rows)
+    found.sort(key=lambda rows: (abs(_integer_determinant(rows)), tuple(norms[row] for row in rows), rows))
+    return found
+
+
+@lru_cache(maxsize=50_000)
+def _search_conventional_basis(gram: tuple[tuple[int, ...], ...], system: str) -> tuple[tuple[int, ...], ...] | None:
+    """Return a canonical integer basis of ``gram``'s lattice meeting the system's exact metric.
+
+    The lattice is the candidate parent lattice ``inv(M^T)*B_child``, given as its exact Gram in
+    :func:`_integer_gram` form; the returned rows are integer coordinates on it whose cell satisfies
+    the parent crystal system's :func:`_metric_requirements` exactly.  Enumeration is a bounded exact
+    short-vector search (:func:`_metric_bases`, all three axes short) -- ``bound`` 5 was what the
+    trigonal Bi case needed in the parameterization these grams use, kept as a documented bounded
+    search rather than a proven radius.  The choice is deterministic: the first basis in canonical
+    order, least ``(abs(det), row-order squared lengths, rows)``, then flipped to a right-handed
+    (positive determinant) basis so the applied re-expression is orientation-preserving.  ``None``
+    when no such basis is found in the bound.
+    """
+    bases = _metric_bases(gram, system, long_c=False)
+    if not bases:
         return None
-    rows = best[1]
+    rows = bases[0]
     if _integer_determinant(rows) < 0:
         # The abs(det) key leaves the handedness of the winner undetermined; negate one axis so the
         # returned basis is right-handed and every re-expression built from it preserves orientation.
@@ -2452,74 +2511,21 @@ def _rational_determinant(matrix: tuple[tuple[Fraction, ...], ...]) -> Fraction:
 
 @lru_cache(maxsize=50_000)
 def _primitive_conventional_bases(
-    gram: tuple[tuple[Fraction, ...], ...], system: str
+    gram: tuple[tuple[int, ...], ...], system: str
 ) -> tuple[tuple[tuple[int, ...], ...], ...]:
     """Return ALL integer bases on ``gram``'s lattice meeting the system's exact metric, in canonical order.
 
     The centred-supercell recell arm enumerates candidate parent conventional cells over the child's
-    PRIMITIVE lattice, so unlike :func:`_search_conventional_basis` it must return every metric-valid
-    basis -- which candidate is usable depends on the transform (the implied child re-expression must
-    be a lattice automorphism), a filter only the caller can apply.  The ``c`` axis is additionally
-    allowed past the short-vector norm cap when it is fully perpendicular-constrained: a hexagonal
-    conventional ``c`` (e.g. Bi-166's c = 11.8 vs a = 4.5) is far longer than the primitive vectors,
-    and perpendicularity to both basal axes is itself a strong exact filter.  Bounded search
-    (entries in [-5, 5]), same heritage as :func:`_search_conventional_basis`.
+    PRIMITIVE lattice (``gram`` is its exact Gram in :func:`_integer_gram` form), so unlike
+    :func:`_search_conventional_basis` it must return every metric-valid basis -- which candidate is
+    usable depends on the transform (the implied child re-expression must be a lattice automorphism),
+    a filter only the caller can apply.  The ``c`` axis is additionally allowed past the short-vector
+    norm cap when it is fully perpendicular-constrained: a hexagonal conventional ``c`` (e.g.
+    Bi-166's c = 11.8 vs a = 4.5) is far longer than the primitive vectors, and perpendicularity to
+    both basal axes is itself a strong exact filter.  Bounded search (entries in [-5, 5]), same
+    heritage as :func:`_search_conventional_basis`.
     """
-    equal_lengths, fixed_angles = _metric_requirements(system)
-    if not equal_lengths and not fixed_angles:
-        return ()
-    everything = [n for n in itertools.product(range(-5, 6), repeat=3) if any(n)]
-    everything.sort(key=lambda n: (_bilinear(gram, n, n), n))
-    norms = sorted({_bilinear(gram, n, n) for n in everything})
-    cap = norms[min(len(norms) - 1, 9)]
-    short = [n for n in everything if _bilinear(gram, n, n) <= cap]
-    right = Fraction(90)
-    c_perpendicular_to_a = any(index == 1 and degrees == right for index, degrees in fixed_angles)
-    c_perpendicular_to_b = any(index == 0 and degrees == right for index, degrees in fixed_angles)
-    basal_angles = tuple((index, degrees) for index, degrees in fixed_angles if index == 2)
-
-    def angle_ok(rows: tuple[tuple[int, ...], ...], index: int, degrees: Fraction) -> bool:
-        first, second = ((1, 2), (0, 2), (0, 1))[index]
-        product = _bilinear(gram, rows[first], rows[second])
-        if degrees == right:
-            return product == 0
-        length = _bilinear(gram, rows[first], rows[first])
-        return 2 * product == -length and length == _bilinear(gram, rows[second], rows[second])
-
-    found: list[tuple[tuple[int, ...], ...]] = []
-    for a in short:
-        _checkpoint()
-        length_a = _bilinear(gram, a, a)
-        for b in short:
-            _checkpoint()
-            if (0, 1) in equal_lengths and _bilinear(gram, b, b) != length_a:
-                continue
-            if any(not angle_ok((a, b, a), index, degrees) for index, degrees in basal_angles):
-                continue
-            if c_perpendicular_to_a and c_perpendicular_to_b:
-                candidates = [n for n in everything if _bilinear(gram, a, n) == 0 and _bilinear(gram, b, n) == 0]
-            else:
-                candidates = short
-            for c in candidates:
-                _checkpoint()
-                rows = (a, b, c)
-                if _integer_determinant(rows) == 0:
-                    continue
-                if not all(
-                    _bilinear(gram, rows[i], rows[i]) == _bilinear(gram, rows[j], rows[j]) for i, j in equal_lengths
-                ):
-                    continue
-                if not all(angle_ok(rows, index, degrees) for index, degrees in fixed_angles):
-                    continue
-                found.append(rows)
-    found.sort(
-        key=lambda rows: (
-            abs(_integer_determinant(rows)),
-            tuple(_bilinear(gram, rows[k], rows[k]) for k in range(3)),
-            rows,
-        )
-    )
-    return tuple(found)
+    return tuple(_metric_bases(gram, system, long_c=True))
 
 
 @lru_cache(maxsize=10_000)
@@ -2570,7 +2576,7 @@ def _integer_recell_lifts(
         _matmul3(matrix_transpose_inverse, child_gram),
         tuple(tuple(matrix_transpose_inverse[j][i] for j in range(3)) for i in range(3)),
     )
-    basis = _search_conventional_basis(parent_gram, transform.parent.crystal_system)
+    basis = _search_conventional_basis(_integer_gram(parent_gram), transform.parent.crystal_system)
     if basis is None:
         return ()
     rechoice = _matmul3(
@@ -2650,7 +2656,7 @@ def _centred_recell_lifts(
     matrix_transpose = _exact_rational_matrix(transform.operation.matrix.T())
     identity_matrix = FracVector.eye((3, 3))
     results: list[LiftResult] = []
-    for basis in _primitive_conventional_bases(primitive_gram, transform.parent.crystal_system):
+    for basis in _primitive_conventional_bases(_integer_gram(primitive_gram), transform.parent.crystal_system):
         _checkpoint()
         integer_candidate = tuple(tuple(Fraction(value) for value in row) for row in basis)
         new_cell_primitive = _matmul3(matrix_transpose, integer_candidate)

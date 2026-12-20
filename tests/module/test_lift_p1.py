@@ -875,17 +875,18 @@ def _canonical_expanded(name: str) -> Any:
 
 @pytest.mark.parametrize(
     "name",
-    # extended: the P lattices; full: NaCl-FCC and Bi-R (over 60 s each). The R-centred recell arm stays in extended
-    # (the Bi spy test below); the F-centred integer re-choice arm and its right-handedness check
-    # (test_conventional_recell_tier_lands_fcc_nacl) are full only: the first F-centred landing costs ~460 s cold
+    # extended: the P lattices and NaCl-FCC (measured about 51 s at -n 2 and -n 4, under the 60 s extended
+    # single-test limit); full: Bi-R (62 s at -n 4). The R-centred recell arm stays in extended through
+    # the Bi spy test below
     profiled(
         extended=[
             pytest.param("Po-221", marks=pytest.mark.xdist_group("lift-p1-po")),
             pytest.param("CsCl-221", marks=pytest.mark.xdist_group("lift-p1-cscl")),
             "P4mmm-123-tetragonal",
             "P6mmm-191-hexagonal",
+            "NaCl-225-fcc",
         ],
-        full=["NaCl-225-fcc", "Bi-166-rhombohedral"],
+        full=["Bi-166-rhombohedral"],
     ),
 )
 def test_scramble_invariance_battery(name: str) -> None:
@@ -1038,9 +1039,7 @@ def test_conventional_recell_tier_is_dormant_on_a_p_lattice(monkeypatch: pytest.
     assert calls[0] == 0
 
 
-# full: the first F-centred landing in a process costs about 460 s cold, so this integer re-choice arm has no
-# extended coverage; extended keeps the R-centred arm (Bi) and the dormant P-lattice case
-@pytest.mark.full
+@pytest.mark.extended
 def test_conventional_recell_tier_lands_fcc_nacl(monkeypatch: pytest.MonkeyPatch) -> None:
     # Sanity anchor: FCC NaCl strands without the tier; the tier must fire and land IT 225.
     calls = _count_recell_searches(monkeypatch)
