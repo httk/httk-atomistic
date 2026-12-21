@@ -148,7 +148,8 @@ def _as_structure(obj: StructureLike) -> Any:
         # it is being served. Its composition already accounts for orbit multiplicities.
         return obj
     if isinstance(obj, (tuple, list)):
-        return UnitcellStructure(*tuple(obj))
+        components: tuple[Any, ...] = tuple(obj)
+        return UnitcellStructure(*components)
     return obj
 
 

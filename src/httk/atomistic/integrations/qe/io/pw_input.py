@@ -375,7 +375,7 @@ def _ibrav_cell(ibrav: int, celldm: Mapping[int, fractions.Fraction]) -> tuple[_
             al, be, ga = cosine(4), cosine(5), cosine(6)
             sg, e_sg = _root(1 - ga * ga, "1 - cos(gamma)^2")
             volume, e_volume = _root(1 + 2 * al * be * ga - al * al - be * be - ga * ga, "the triclinic volume factor")
-            rows = [[1, 0, 0], [b * ga, b * sg, 0], [c * be, c * (al - be * ga) / sg, c * volume / sg]]
+            rows: list[list[Any]] = [[1, 0, 0], [b * ga, b * sg, 0], [c * be, c * (al - be * ga) / sg, c * volume / sg]]
             if not e_sg and not e_volume:
                 return rows, no_error
             # With the true sine s >= sg - e_sg = d > 0: |K/sg - K/s| <= |K| e_sg / (sg d) and
