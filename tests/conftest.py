@@ -19,8 +19,9 @@ when ``PYTHONPATH`` is unset (the installed case, including CI) or when its
 entries are already absolute.
 """
 
+import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,20 @@ def _small_duckdb_default_connection() -> None:
 
 
 _small_duckdb_default_connection()
+
+
+@pytest.fixture(autouse=True)
+def _restore_httk_logger_level() -> Iterator[None]:
+    """Restore the ``httk`` logger's level after every test, as httk-workflow's tests do.
+
+    ``httk.core.report.collect_reports`` lowers that level on entry and deliberately never raises it
+    again; after a ``collect_reports(level="debug")`` test, later tests in the same xdist worker would
+    see httk's DEBUG records in ``caplog``, depending on the order the worker ran them in."""
+
+    package = logging.getLogger("httk")
+    level = package.level
+    yield
+    package.setLevel(level)
 
 
 _EXAMPLE_DATA = os.environ.get("HTTK_TEST_EXAMPLE_DATA")
