@@ -38,6 +38,36 @@ if _PYTHONPATH:
     )
 
 
+# The integration tests store into DuckDB in every xdist worker. DuckDB's default memory_limit is
+# ~80% of system RAM per instance, and on DuckDB 2 each instance starts a thread per CPU plus four
+# async threads per CPU: across workers that multiplies into thousands of threads against task
+# limits. Cap both as httk-store's own tests do, dividing a fixed memory budget across the workers;
+# an exported value always wins.
+_WORKERS = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
+os.environ.setdefault("HTTK_DUCKDB_MEMORY_LIMIT", f"{max(512, min(4096, 4096 // max(1, _WORKERS)))}MB")
+os.environ.setdefault("HTTK_DUCKDB_THREADS", "2")
+
+
+def _small_duckdb_default_connection() -> None:
+    # duckdb_engine reads DuckDB's reserved keywords through the process-wide default connection,
+    # which takes no config: on DuckDB 2 that is about 140 threads in every test process whatever
+    # HTTK_DUCKDB_THREADS says. Give each process a small default connection before any engine exists.
+    try:
+        import duckdb
+    except ImportError:
+        return
+    install = getattr(duckdb, "set_default_connection", None)  # DuckDB 1.1 and later
+    if install is None:
+        return
+    config: dict[str, object] = {"threads": 1}
+    if int(duckdb.__version__.split(".")[0]) >= 2:
+        config["async_threads"] = 1
+    install(duckdb.connect(config=config))
+
+
+_small_duckdb_default_connection()
+
+
 _EXAMPLE_DATA = os.environ.get("HTTK_TEST_EXAMPLE_DATA")
 # Opt-in checkout of electronic-structure-example-data (unlicensed, never vendored); None when unset or missing.
 EXAMPLE_DATA: Path | None = Path(_EXAMPLE_DATA) if _EXAMPLE_DATA and Path(_EXAMPLE_DATA).is_dir() else None
