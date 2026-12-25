@@ -685,7 +685,7 @@ def test_shapes_are_measured_on_the_group_averaged_geometry() -> None:
     # the recognition first, so a tolerance change fails here rather than on the shape
     assert label.startswith("ABC_aP6_2_i_i_i__")
     # Ge (1) bonds to its inversion image and to O (2); O, linear, to Si (3); Si to its image a cell back
-    assert label == "ABC_aP6_2_i_i_i__1~1@2.2_2L2~3_3~3@2@455:Ge-O-Si"
+    assert label == "ABC_aP6_2_i_i_i__1~1@2.2_2L2~3_3~3@2@554:Ge-O-Si"
     # the contrast: one O species name merges nothing, so the declared P1 ASU is kept and each O is
     # measured at its own coordinates, bent
     single = chain("O", "O")

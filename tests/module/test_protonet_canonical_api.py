@@ -548,7 +548,7 @@ def test_unsearched_spellings_of_one_net_get_its_constructed_label(it: int, kind
     # the single search now starts from any spelling, not from the constructor's own-bare-key form:
     # random cosets (letters and rows), reference atoms, site numbering and row direction, and in the
     # monoclinic groups random cell changes; molecules, chains, layers and 3-periodic nets (P-1: chains
-    # along a or b, in a kept cell, D7). Every spelling gets the former two-search path's value.
+    # along a or b, its cosets changing the cell). Every spelling gets the former two-search path's value.
     tables, rng = _tables(it), random.Random(f"unsearched-{it}" if kind is None else f"unsearched-{it}-{kind}")
     general = max(tables.spacegroup.wyckoff, key=lambda w: (w.free_count, w.multiplicity)).letter
     sites = [("X", general), ("Y", general), ("Z", general)]

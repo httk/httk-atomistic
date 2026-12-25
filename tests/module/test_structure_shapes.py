@@ -57,6 +57,7 @@ from httk.atomistic.models.structure import asu as asu_module
 from httk.atomistic.models.structure.bonds import _bonds_key, _carried, _CoincidentAtoms, _matched, _ShapeConflict
 from httk.atomistic.storage.records import _domain_structure_from_record, _domain_structure_record_from_value
 from httk.atomistic.symmetry import protonet, shapes
+from httk.atomistic.symmetry._protonet_cells import _embed
 from httk.atomistic.symmetry.canonical_protostructure import _p1bar_primitive_entry
 from httk.atomistic.symmetry.shapes import (
     _IDEAL,
@@ -270,7 +271,7 @@ def _redescriptions(name: str) -> Iterator[Any]:
     for index, coset in enumerate(tables.cosets[1:6]):  # origin shifts and other normalizer actions
         yield _redescribed(source, coset.action, seed=index)
     for index, X in enumerate(CELLS[B8[name][0]]):  # cells of the monoclinic group
-        yield _redescribed(source, protonet._cell(it, X).action, seed=10 + index)
+        yield _redescribed(source, protonet._cell(it, _embed(X)).action, seed=10 + index)
     negate = AffineOperation(((-1, 0, 0), (0, -1, 0), (0, 0, -1)))
     yield _redescribed(source, negate, basis=source.cell.basis, seed=20)  # the mirror image
     setting = next(

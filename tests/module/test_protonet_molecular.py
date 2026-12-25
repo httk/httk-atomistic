@@ -412,13 +412,13 @@ def test_a_site_pair_with_two_orbits_or_two_letters_is_rejected() -> None:
     # P1: two atoms joined by two bond orbits (a chain along a), every atom bent with two bonds
     occupations, net, shapes = [("a", "A"), ("a", "A")], [(1, 2, 1, 0, 0, 0), (1, 2, 1, 1, 0, 0)], ("A2", "A2")
     text = str(Protonettype(1, occupations, net, shapes).label)
-    assert text.partition("__")[2] == "1~2.2@1@455"
+    assert text.partition("__")[2] == "1~2.2@1@554"
     for letters in ("t", "t"), ("t", "g"):
         with pytest.raises(ValueError, match="more than one bond orbit"):
             Protonettype(1, occupations, net, shapes, letters)
-    for spelled in ("1~2t.2@1@455t", "1~2t.2@1@455g"):
+    for spelled in ("1~2t.2@1@554t", "1~2t.2@1@554g"):
         with pytest.raises(ValueError, match="more than one bond orbit"):
-            parse_protonettype_label(text.replace("1~2.2@1@455", spelled))
+            parse_protonettype_label(text.replace("1~2.2@1@554", spelled))
     # one orbit spelled from both ends with two letters
     value = parse_protonetstructure_label(SARCOSINE)
     row = value.net[value.torsions.index("t")]

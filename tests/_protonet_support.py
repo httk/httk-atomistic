@@ -93,13 +93,6 @@ def raw_rows(
     return sorted(rows), rows
 
 
-def keeps_cell(coset: Any) -> bool:
-    """Whether a coset's matrix is a signed permutation, so its action keeps the cell as a lattice."""
-    P = coset["P"] if isinstance(coset, dict) else coset.P
-    rows = [P[3 * r : 3 * r + 3] for r in range(3)]
-    return all(sorted(map(abs, line)) == [0, 0, 1] for line in (*rows, *zip(*rows, strict=True)))
-
-
 def scramble(
     tables: Any,
     sites: Sequence[Site],
@@ -111,13 +104,13 @@ def scramble(
 ) -> tuple[list[Site], list[Row]]:
     """Same net, other description: random coset, reference atoms, site/row order and row direction.
 
-    ``change_description=False`` keeps the identity coset, and ``coset`` imposes one. In triclinic
-    groups the random coset keeps the cell (a signed permutation matrix): there periodic nets are
-    canonical only relative to the cell (D7). With ``keep_hand`` the random coset of a Sohncke group
-    is proper: an improper one describes the mirror image, which the kept hand tells apart.
+    ``change_description=False`` keeps the identity coset, and ``coset`` imposes one (any coset: in
+    P-1 its 0/1 matrix may change the cell, which no net depends on since task 4.3). With
+    ``keep_hand`` the random coset of a Sohncke group is proper: an improper one describes the
+    mirror image, which the kept hand tells apart.
     """
     if coset is None:
-        cosets = tables.cosets if tables.spacegroup.it_number > 2 else [c for c in tables.cosets if keeps_cell(c)]
+        cosets = tables.cosets
         if keep_hand and all(operation.determinant() > 0 for operation in tables.spacegroup.symmetry_operations):
             cosets = [c for c in cosets if coset_action(c).determinant() > 0]
         coset = rng.choice(cosets) if change_description else tables.cosets[0]

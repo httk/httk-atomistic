@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
-from itertools import combinations, product
+from itertools import product
 from typing import Any
 
 from httk.core import FracVector, SurdVector
@@ -47,6 +47,7 @@ from httk.atomistic.symmetry._anonymous import (
     _proxy_niggli_transform,
     _rational_basis_change,
 )
+from httk.atomistic.symmetry._lattice import _gram_dot, _IntVector, _p1_class_minima
 from httk.atomistic.symmetry._periodicity_guard import require_full_periodicity
 from httk.atomistic.symmetry._standardization_common import (
     _matrix_column_sum_factor,
@@ -597,7 +598,6 @@ def _ac_reduced(ac: tuple[Any, Any, Any], residues: frozenset[_AcChange]) -> tup
 
 
 type _F2Matrix = tuple[tuple[int, ...], ...]
-type _IntVector = tuple[int, ...]
 
 
 @cache
@@ -614,70 +614,6 @@ def _f2_inverse_transpose(matrix: _F2Matrix) -> _F2Matrix:
         )
         for row in range(3)
     )
-
-
-def _gram_dot(gram: tuple[tuple[Any, ...], ...], u: tuple[Fraction | int, ...], v: tuple[Fraction | int, ...]) -> Any:
-    """Return the exact inner product of two rational coordinate vectors under ``gram``."""
-    total = gram[0][0] * 0
-    for row in range(3):
-        for column in range(3):
-            if u[row] and v[column]:
-                total += gram[row][column] * (u[row] * v[column])
-    return total
-
-
-def _selling_superbase(gram: tuple[tuple[Any, ...], ...]) -> tuple[_IntVector, ...]:
-    """Return an obtuse superbase ``v₀..v₃`` (integer coordinates) of the lattice with the exact ``gram``.
-
-    Selling reduction from ``(-b₁-b₂-b₃, b₁, b₂, b₃)``: while some ``v_i·v_j > 0``, add ``v_i``
-    to the other two and negate it. Each step lowers ``Σ|v|²`` by ``2 v_i·v_j``, so it ends for
-    every exact positive-definite Gram, surds included; only ring operations and exact signs are used.
-    """
-    vectors: list[_IntVector] = [(-1, -1, -1), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
-    while True:
-        _checkpoint()
-        pair = next(((i, j) for i, j in combinations(range(4), 2) if _gram_dot(gram, vectors[i], vectors[j]) > 0), None)
-        if pair is None:
-            return tuple(vectors)
-        i, _j = pair
-        k, m = (index for index in range(4) if index not in pair)
-        vectors[k] = tuple(x + y for x, y in zip(vectors[k], vectors[i], strict=True))
-        vectors[m] = tuple(x + y for x, y in zip(vectors[m], vectors[i], strict=True))
-        vectors[i] = tuple(-x for x in vectors[i])
-
-
-def _p1_class_minima(gram: tuple[tuple[Any, ...], ...]) -> dict[_IntVector, tuple[Any, tuple[_IntVector, ...]]]:
-    """Return each nonzero class of ``L/2L`` with its exact least norm and every vector attaining it.
-
-    With an obtuse superbase (:func:`_selling_superbase`) and conorms ``p_ij = -v_i·v_j``,
-    ``|Σ n_i v_i|² = Σ p_ij (n_i - n_j)²``. A class is a split of ``{0, 1, 2, 3}`` by the parity
-    of ``n``; its minimum is the sum of the conorms across the split, attained exactly where
-    ``|n_i - n_j| = 1`` across and ``n_i = n_j`` within the split for every nonzero conorm. The
-    graph of nonzero conorms is connected, so with ``n₀ = 0`` every minimizer has ``|n_i| ≤ 3``.
-    A degenerate lattice (some zero conorm) can have up to four pairs of minimizers in a class.
-    Vectors and classes are integer coordinates in the basis of ``gram``; no norm is evaluated.
-    """
-    vectors = _selling_superbase(gram)
-    conorms = {(i, j): -_gram_dot(gram, vectors[i], vectors[j]) for i, j in combinations(range(4), 2)}
-    edges = [(pair, value) for pair, value in conorms.items() if value != 0]
-    minima: dict[_IntVector, tuple[Any, list[_IntVector]]] = {}
-    for tail in product(range(-3, 4), repeat=3):
-        _checkpoint()
-        n = (0, *tail)
-        odd = tuple(value % 2 for value in n)
-        if not any(odd):
-            continue
-        if any(abs(n[i] - n[j]) != 1 if odd[i] != odd[j] else n[i] != n[j] for (i, j), _value in edges):
-            continue
-        vector = tuple(sum(n[index] * vectors[index][axis] for index in range(4)) for axis in range(3))
-        residue = tuple(value % 2 for value in vector)
-        if residue not in minima:
-            norm = sum((value for (i, j), value in edges if odd[i] != odd[j]), start=gram[0][0] * 0)
-            minima[residue] = (norm, [])
-        minima[residue][1].append(vector)
-    if len(minima) != 7:
-        raise AssertionError("P-1 class minima: a Selling-reduced superbase must give all seven classes")
-    return {residue: (norm, tuple(found)) for residue, (norm, found) in minima.items()}
 
 
 def _is_niggli_gram(metric_key: tuple[Any, ...]) -> bool:

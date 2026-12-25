@@ -704,7 +704,7 @@ def listing_positions(counts, pairs, number):
     return {s: p + 1 for p, s in enumerate(order)}
 
 
-def canonical_net(it_number, sites, rows, class_order="formula", hand=1, shapes=None):
+def canonical_net(it_number, sites, rows, class_order="formula", hand=1, shapes=None, form=None):
     """sites: [(class_id, wyckoff_letter)] in any order; rows: [(i, j, (k, n1, n2, n3))] with 0-based
     site indices and elements relative to the sites' reference atoms.
 
@@ -721,6 +721,10 @@ def canonical_net(it_number, sites, rows, class_order="formula", hand=1, shapes=
     The hand is kept (preserve_chirality=True): in a Sohncke group only the cosets whose
     determinant has the sign of ``hand``, the handedness of the given description's cell, are
     descriptions of the same crystal; the others describe its mirror image.
+
+    ``form`` (task 4.3, P-1 with a periodic component): a function of a coset's action giving the
+    form key, which ranks right after the bare key (the tier); the returned 'cand' then starts with
+    ``(bare key, form key)``.
 
     Returns a dict: 'groups' (canonical Wyckoff-letter groups of the bare prototype), 'net' (the
     string after '/'), 'classes' (class ids in label order), and 'realisations': every
@@ -752,6 +756,8 @@ def canonical_net(it_number, sites, rows, class_order="formula", hand=1, shapes=
         else:
             raise ValueError(f"unknown class order {class_order!r}")
         bare_key = tuple(sorted(rank.values()))
+        if form is not None:
+            bare_key = (bare_key, form(coset["action"]))
         if best is not None and bare_key > best["bare"]:
             continue
         # classes with identical letter groups are interchangeable in the anonymous label

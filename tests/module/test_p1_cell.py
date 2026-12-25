@@ -17,6 +17,7 @@ from httk.atomistic import Cell, Species, WyckoffSite
 from httk.atomistic.models.protostructure.protostructure import Protostructure
 from httk.atomistic.models.structure.asu import ASUStructure
 from httk.atomistic.reduction import niggli_reduce
+from httk.atomistic.symmetry import _lattice
 from httk.atomistic.symmetry import canonical_classification as classification
 from httk.atomistic.symmetry import canonical_protostructure as cp
 from httk.atomistic.symmetry.affine_operation import AffineOperation
@@ -308,7 +309,7 @@ def test_surd_metric_matches_the_exact_oracle(letters: str) -> None:
 
 def test_selling_superbase_is_obtuse() -> None:
     gram = _random_gram(random.Random("selling"), "generic")
-    vectors = cp._selling_superbase(tuple(tuple(row) for row in gram))
+    vectors = _lattice._selling_superbase(tuple(tuple(row) for row in gram))
     assert [sum(column) for column in zip(*vectors, strict=True)] == [0, 0, 0]
     assert abs(_det(vectors[1:])) == 1
     assert all(_dot(gram, vectors[i], vectors[j]) <= 0 for i in range(4) for j in range(i + 1, 4))

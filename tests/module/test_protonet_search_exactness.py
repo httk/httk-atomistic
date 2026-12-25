@@ -25,6 +25,7 @@ from _protonet_support import (
     raw_rows,
 )
 from conftest import PROFILE, TESTS_DIR, time_limit
+from test_protonet_canonical import ORACLE_NETS
 from test_protonet_canonical_api import CASES, _case
 from test_protonet_molecular import MOLECULAR, _described
 
@@ -464,7 +465,7 @@ def test_a_non_identity_pre_gauge_round_trips(monkeypatch: pytest.MonkeyPatch) -
             tables.cosets[real.coset],
             dict(enumerate(real.number)),
             dict(enumerate(real.gauge)),
-            None if real.cell == ((1, 0), (0, 1)) else _cell(it, real.cell),
+            None if real.cell == protonet._UNIT3 else _cell(it, real.cell),
         )
 
 
@@ -621,6 +622,16 @@ SEARCH_CASES: dict[str, tuple[int, list[tuple[str, str]], list[Any], list[str | 
         [("H", "i"), ("H", "i"), ("C", "i"), ("C", "i")],
         [(0, 2, I), (1, 2, (0, 1, 0, 0)), (2, 3, I)],
         None,
+        False,
+    ),
+    # Codex: periodic P-1 nets whose least form key decides the string; together they catch every
+    # other order of κ's off-diagonal entries
+    "periodic g": (*ORACLE_NETS["periodic g"], False),
+    "periodic f h": (
+        2,
+        [("X", "f"), ("Y", "h")],
+        [(0, 0, (0, 0, 1, 1)), (0, 0, (0, 1, 0, 0)), (0, 0, (0, 1, 0, 1))],
+        ["OC6", None],
         False,
     ),
 }

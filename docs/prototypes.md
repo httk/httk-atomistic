@@ -548,9 +548,10 @@ pairs are bonded is decided by the caller, who supplies the bond list (or by
 not infer it otherwise. The string is canonical: which symmetry copy serves as
 each site's reference atom, and how interchangeable sites such as the four S are
 numbered, is chosen so that the string comes out smallest. Two crystals with the
-same prototype, the same bonding network and the same shapes get the same
-string, whatever their choice of origin and setting, and, outside P-1/P1 periodic
-nets (D7), the cell; the net depends on the coordinates only through the shapes.
+same prototype, the same bonding network, the same shapes and the same
+[torsion letters](#torsion-letters) get the same string, whatever their choice
+of origin, setting and cell; the net depends on
+the coordinates only through the shapes.
 
 #### Bond shapes
 
@@ -619,7 +620,9 @@ a bond's operation is counted from its site's representative, so a net with a bo
 site on such a position can change its codes (K₂AgSbS₄'s last code went from `@4` to
 `@3`). An older label string can still parse under version 13, as the canonical label of
 another net, so a label kept outside a record must be read with the net version it was
-written in.
+written in. Net version 14 chooses cells from the net in P1 and P-1 too, and gives P-1's
+descriptions 0/1 matrices, so P1 and P-1 nets can change their codes (a P1 chain's
+`1~2.2@1@455` became `1~2.2@1@554`); nets in groups 3 to 230 did not change.
 
 The Source column names where a symbol comes from, not its geometry. The shapes
 that predate net version 7 keep geometries of their own; three of them
@@ -977,13 +980,11 @@ classes tie in site count and letters, its species-to-letter assignment, and so
 its label without the `__net` part, can differ from that of
 {py:func}`~httk.atomistic.canonical_bare_protostructure`; no equality between the
 two is promised. Erasing a `Protonetstructure` to a `Protonettype` keeps class
-positions: class `c` becomes `anonymous_symbol(c)`. In the monoclinic groups the
-search also chooses cells from the net, so no monoclinic net depends on the cell.
-In P-1 labels, and nets that are not periodic in any direction (molecular
-crystals), do not depend on the cell; P-1 nets with any periodic component are
-canonical only relative to the cell that httk's standardisation chooses. P1 is
-excluded from the guarantee: it has no special positions, so its labels are
-unaffected, but its periodic nets stay canonical only relative to the cell (D7).
+positions: class `c` becomes `anonymous_symbol(c)`. In the triclinic and
+monoclinic groups the search also chooses cells from the net, so in every space
+group no net depends on the cell. The label is the least key over those cells,
+not a promise of a reduced cell, and it can be undetermined (D8) or unwritable
+(D4) when the search cannot finish or a translation leaves -5..+4.
 See {doc}`canonicalization` for the algorithm and its limits.
 
 ### Species order of protonetstructure labels
@@ -1284,7 +1285,7 @@ their content identity. There are three versions, one per family:
 
 A label-rule change therefore bumps all three, while a change to the
 representative or to the net leaves the other families' records untouched. The
-label version is 4, the refined version 9 and the net version 13, since species
+label version is 4, the refined version 9 and the net version 14, since species
 classes replaced species names in every label, the hand is kept in Sohncke
 groups at every level, labels that could not be determined within the time
 budget are stored with an `X` marker, and species-class concentrations are
@@ -1301,7 +1302,9 @@ and, since net version 8, the supplied vocabulary (every IUPAC polyhedral symbol
 invalid), since net version 9, irregular written as `I` without its count, since net version 10,
 the torsion letters of molecular bonds, since net version 11, a tie by bond count final at a
 planar (`TP3`) end, since net version 12, letters on bonds with a partially occupied or mixed
-site and, since net version 13, the representatives of symmetry data version 0.2.0.
+site, since net version 13, the representatives of symmetry data version 0.2.0 and,
+since net version 14, the cells chosen from the net in P1 and P-1 and P-1's 0/1
+action matrices.
 Any change that can change a shape the baseline detects (the defaults table, the
 ideal shapes or their order, the thresholds, the misfit rounding, the tie order,
 the metric averaging or the float conversion) is a change of the net rule. The

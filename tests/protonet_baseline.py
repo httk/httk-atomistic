@@ -1,7 +1,11 @@
 # The protonet search before the exact speed-ups (pattern bound, lazy twin expansion, collapsed leaf
 # twins, leaf-first reduction), kept verbatim as an oracle: a copy of
 # httk.atomistic.symmetry.protonet at commit 818ff64, the code whose results must not change.
-# Only these comment lines were added; tests/module/test_protonet_search_exactness.py compares against it.
+# Only these comment lines were added, and task 4.3's domain: the cells chosen from the net are 3x3
+# (_cell, the hand and identity tests, _Realisation.cell) and come for groups 1 to 15, and P-1 with a
+# periodic component filters by (bare key, form key) over the literal E x T, without the production
+# search's tabulation, run skipping or de-duplication; tests/module/test_protonet_search_exactness.py
+# compares against it.
 """Canonical symmetric bonding nets on top of a bare prototype (private).
 
 An *element* ``(k, n1, n2, n3)`` is operation ``k`` (0-based branch of the standard setting's
@@ -24,7 +28,14 @@ from functools import cache, cached_property, lru_cache
 from itertools import combinations, permutations, product
 
 from httk.atomistic.models.prototype.notation import _listing_positions, class_order_key
-from httk.atomistic.symmetry._protonet_cells import _cell_candidates, _Matrix2
+from httk.atomistic.symmetry._protonet_cells import (
+    _UNIT3,
+    _cell_candidates,
+    _det3,
+    _full_bond_gram,
+    _Matrix3,
+    _mul3,
+)
 from httk.atomistic.symmetry._wyckoff_actions import compile_wyckoff_action
 from httk.atomistic.symmetry.affine_operation import AffineOperation
 from httk.atomistic.symmetry.canonical_classification import (
@@ -606,11 +617,10 @@ def _transfer(source_it: int, target_it: int) -> _Coset:
 
 
 @lru_cache(maxsize=1024)
-def _cell(it_number: int, X: _Matrix2) -> _Coset:
-    """Compile the ac cell change ``X`` of a monoclinic group into its own tables."""
-    (a, b), (c, d) = X
+def _cell(it_number: int, X: _Matrix3) -> _Coset:
+    """Compile the cell change ``X`` (3x3) of a group 1 to 15 into its own tables."""
     tables = _tables(it_number)
-    return tables._compile(AffineOperation(((a, 0, b), (0, 1, 0), (c, 0, d))), tables)
+    return tables._compile(AffineOperation(X), tables)
 
 
 def _moved(tables: _GroupTables, coset: _Coset, sites: Sequence[tuple[Hashable, str]], row: _Row) -> _Row:
@@ -1054,7 +1064,7 @@ class _Realisation:
     letters: tuple[str, ...]
     number: tuple[int, ...]
     gauge: tuple[_Element, ...]
-    cell: _Matrix2 = ((1, 0), (0, 1))
+    cell: _Matrix3 = _UNIT3
 
 
 @dataclass(frozen=True)
@@ -1198,20 +1208,28 @@ def _search(
     seen: set[tuple[object, ...]] = set()
     # monoclinic: the cells chosen from the net come first (task 4.2); a net of rank 0 with a
     # component periodic along b gets every linear class from its cells, so the tabulated set suffices
-    cells: tuple[_Matrix2, ...] = (((1, 0), (0, 1)),)
+    cells: tuple[_Matrix3, ...] = (_UNIT3,)
     indices: Sequence[int] = range(len(tables.cosets))
-    if 3 <= target <= 15:
+    if target <= 15:
         cells, rank0 = _cell_candidates(tables, sites, ordered)
         if rank0:
             indices = tables.tabulated
+    # P-1 with a periodic component: the form key κ(L G Lᵀ), L = P X, ranks right after the bare key
+    gram = None
+    if target == 2:  # scaled to integers, which keeps the order of forms
+        exact = _full_bond_gram(tables, sites, ordered)
+        scale = math.lcm(*(x.denominator for row in exact for x in row))
+        gram = tuple(tuple(int(x * scale) for x in row) for row in exact)
+    tiered = gram is not None and any(x for row in gram for x in row)
+    forms: dict[tuple[tuple[int, ...], _Matrix3], tuple[int, ...]] = {}
     # filter by the bare key first: only descriptions reaching the smallest (or the own) bare key compete
     # a kept hand in a Sohncke group: proper descriptions only (cell change times coset action)
     proper = _proper_only(tables.spacegroup, preserve_chirality)
     described = []
     for X in cells:
         cell_sites, cell_rows = sites, ordered
-        hand = X[0][0] * X[1][1] - X[0][1] * X[1][0]
-        if X != ((1, 0), (0, 1)):
+        hand = _det3(X)
+        if X != _UNIT3:
             cell = _cell(target, X)
             cell_sites = tuple((cls, cell.letter(letter)[0]) for cls, letter in sites)
             cell_rows = [_moved(tables, cell, sites, row) for row in ordered]
@@ -1222,14 +1240,25 @@ def _search(
                 continue
             letters = {s: coset.letter(letter)[0] for s, (_, letter) in enumerate(cell_sites)}
             group_of, rank = _class_groups(tables, sites, letters)
-            described.append((X, cell_sites, cell_rows, index, letters, group_of, rank, tuple(sorted(rank.values()))))
+            form: tuple[int, ...] = ()
+            if gram is not None and tiered:
+                if (coset.P, X) not in forms:
+                    P = coset.P
+                    L = _mul3((P[0:3], P[3:6], P[6:9]), X)
+                    F = _mul3(_mul3(L, gram), tuple(zip(*L)))
+                    forms[coset.P, X] = (F[0][0], F[1][1], F[2][2], F[1][2], F[0][2], F[0][1])
+                form = forms[coset.P, X]
+            described.append(
+                (X, cell_sites, cell_rows, index, letters, group_of, rank, (tuple(sorted(rank.values())), form))
+            )
     if own_bare:
-        least = tuple(sorted(_class_groups(tables, sites, dict(enumerate(letter for _, letter in sites)))[1].values()))
+        own = tuple(sorted(_class_groups(tables, sites, dict(enumerate(letter for _, letter in sites)))[1].values()))
+        least = min((entry[-1] for entry in described if entry[-1][0] == own), default=None)
     else:
         least = min(entry[-1] for entry in described)
-    for X, cell_sites, cell_rows, index, letters, group_of, rank, bare_key in described:
+    for X, cell_sites, cell_rows, index, letters, group_of, rank, (bare_key, form) in described:
         _checkpoint()
-        if bare_key != least:
+        if (bare_key, form) != least:
             continue
         coset = tables.cosets[index]
         # in one gauge, cosets and interchangeable sites that differ only by reference atoms collide below

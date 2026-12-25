@@ -118,7 +118,8 @@ bond set must then be invariant under the recognized symmetry. Otherwise the net
 of the asymmetric unit recognition gives it, `ASUStructureView(cell)`: the labels of that
 description, as for `BareProtostructureView(cell)`, so two descriptions of one crystal (another
 origin, site order or cell) can be labelled differently, while `canonical_protonetstructure`
-gives them one label. `ProtonetstructureView(cell)` raises `ValueError` when
+gives them one label, in every space group (P1 and P-1 included), within the limits stated in
+{doc}`/canonicalization`. `ProtonetstructureView(cell)` raises `ValueError` when
 recognition drops the network, and for a cell that is not periodic in three dimensions (label a
 molecular fundamental domain instead). Descriptions tied in geometry are told
 apart by their normalized networks, and then by their assigned shapes, so equal networks in

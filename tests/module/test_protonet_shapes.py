@@ -76,7 +76,7 @@ def _star(symbol: str | None) -> Protonettype:
 def test_a_count_without_a_default_writes_its_shape() -> None:
     value = _star("I")
     # site 1's TBPY5 is not the five-bond default (SPY5), so it opens a group of its own
-    net = "2I~1.1@1@455.1@1@545.1@1@554.1@1@445_1TBPY5"
+    net = "2I~1.1@1@455.1@1@554.1@1@565.1@1@564_1TBPY5"
     assert str(value.label) == f"A2B_aP3_2_i_a__{net}"
     assert parse_protonettype_label(str(value.label)) == value
     with pytest.raises(ValueError, match="no default shape"):
@@ -269,7 +269,7 @@ def _shaped_net(tables: Any, rng: random.Random) -> tuple[list[Any], list[Any], 
     raise AssertionError("random_net drew 100 nets without rows")
 
 
-# special positions (139, 166, 221, 62), monoclinic cells (12, 14, 15), P-1 (2, cell-keeping cosets)
+# special positions (139, 166, 221, 62), monoclinic cells (12, 14, 15), P-1 (2, cells from the net)
 SHAPE_GROUPS = (2, 4, 12, 14, 15, 34, 62, 139, 166, 221)
 
 

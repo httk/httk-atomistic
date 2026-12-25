@@ -1,10 +1,14 @@
-"""Monoclinic bonding nets choose their cell from the net (task 4.2).
+"""Bonding nets of groups 1 to 15 choose their cell from the net (tasks 4.2 and 4.3).
 
-The construction and its proofs are in the workspace design note
-``docs/plans/PROTONET_CELL_FROM_NET_DESIGN.md``; the test numbers below are its section 9.
+The constructions and their proofs are in the workspace design notes
+``docs/plans/PROTONET_CELL_FROM_NET_DESIGN.md`` (monoclinic; the test numbers below are its
+section 9) and ``docs/plans/PROTONET_TRICLINIC_CELLS_DESIGN.md`` (triclinic; the test items
+of its section 5 are marked "§5.n").
 """
 
+import math
 import random
+from collections import Counter
 from collections.abc import Callable, Sequence
 from fractions import Fraction as F
 from functools import cache
@@ -13,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import httk.core
+import numpy as np
 import protonet_reference as oracle
 import pytest
 from _protonet_support import letter_field, load_structure, raw_rows, reference_point, scramble
@@ -26,7 +31,12 @@ from httk.atomistic.symmetry import _protonet_cells as cells
 from httk.atomistic.symmetry import protonet
 from httk.atomistic.symmetry._wyckoff_actions import compile_wyckoff_action
 from httk.atomistic.symmetry.affine_operation import AffineOperation
-from httk.atomistic.symmetry.canonical_classification import _signature, canonical_protonetstructure
+from httk.atomistic.symmetry.canonical_classification import (
+    _actions,
+    _cell_changes,
+    _signature,
+    canonical_protonetstructure,
+)
 from httk.atomistic.symmetry.protonet import _canonical_net, _cell, _key, _moved, _tables
 from httk.atomistic.symmetry.spacegroup import Spacegroup
 
@@ -52,7 +62,7 @@ def _action(X: Matrix) -> AffineOperation:
 
 def _move(it: int, sites: Sequence[Any], rows: Sequence[Any], X: Matrix) -> tuple[list[Any], list[Any]]:
     """The same net described in the cell ``X``."""
-    tables, cell = _tables(it), _cell(it, X)
+    tables, cell = _tables(it), _cell(it, cells._embed(X))
     return [(cls, cell.letter(letter)[0]) for cls, letter in sites], [_moved(tables, cell, sites, row) for row in rows]
 
 
@@ -151,7 +161,7 @@ def test_nets_do_not_depend_on_the_cell(it: int, nets: int, moves: int) -> None:
 def _net_e_only(monkeypatch: pytest.MonkeyPatch, it: int, sites: Sequence[Any], rows: Sequence[Any]) -> Any:
     """The 4.1 net: the equivalent descriptions alone, without the cells chosen from the net."""
     with monkeypatch.context() as patch:
-        patch.setattr(protonet, "_cell_candidates", lambda *_: ((UNIT,), False))
+        patch.setattr(protonet, "_cell_candidates", lambda *_: ((cells._UNIT3,), False))
         protonet._search.cache_clear()
         net = _net(it, sites, rows)
     protonet._search.cache_clear()
@@ -231,7 +241,7 @@ def test_rank_zero_cells_reach_the_least_e_only_key_over_a_box(it: int, monkeypa
         2 if d == 4 else 1
     )
     with monkeypatch.context() as patch:
-        patch.setattr(protonet, "_cell_candidates", lambda *_: ((UNIT,), False))
+        patch.setattr(protonet, "_cell_candidates", lambda *_: ((cells._UNIT3,), False))
         protonet._search.cache_clear()
         least = min(_search_key(it, _canonical_net(it, *_move(it, sites0, rows0, X))) for X in box)
     protonet._search.cache_clear()
@@ -632,3 +642,263 @@ def test_real_chains_and_layers_do_not_depend_on_the_cell(name: str) -> None:
     # the canonical labels are the load-bearing check; the from_asu labels grouped by letters can be
     # vacuous, since a group may hold a single cell
     assert all(len(group) == 1 for group in labels.values()) and len(canonical) == 1, (labels, canonical)
+
+
+# ---------------------------------------------------------------------------------------------
+# task 4.3: triclinic cells (§5.3 to §5.5)
+# ---------------------------------------------------------------------------------------------
+TRICLINIC = (1, 2)
+UNIT3 = cells._UNIT3
+
+type Matrix3 = tuple[tuple[int, ...], ...]
+
+
+def _triclinic_nets(it: int) -> dict[str, tuple[list[Any], list[Any]]]:
+    """Nets of every rank on general sites, the mixed kinds, and (P-1) inversion-pinned components."""
+    general = "a" if it == 1 else "i"
+    xyz = [("X", general), ("Y", general), ("Z", general)]
+    molecule = [(0, 1, IDENTITY), (1, 2, IDENTITY)]
+    a, b, c = (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)
+    nets = {
+        "molecule": (xyz, molecule),
+        "chain along a": (xyz, [*molecule, (0, 0, a)]),
+        "chain along a+b+c": (xyz, [*molecule, (0, 0, (0, 1, 1, 1))]),
+        "layer in the ab plane": (xyz, [*molecule, (0, 0, a), (2, 2, b)]),
+        "layer along a+b and b-c": (xyz, [*molecule, (0, 0, (0, 1, 1, 0)), (2, 2, (0, 0, 1, -1))]),
+        "framework": (xyz, [*molecule, (0, 0, a), (1, 1, b), (2, 2, c)]),
+        "two chain families": (xyz, [(0, 0, a), (1, 1, b), (1, 2, IDENTITY)]),
+        "layer and transverse chain": (xyz, [(0, 0, a), (0, 0, b), (1, 1, c), (1, 2, IDENTITY)]),
+        "framework and molecule": (xyz, [(0, 0, a), (0, 0, b), (0, 0, c), (1, 2, IDENTITY)]),
+        "interpenetrating frameworks": (
+            xyz,
+            [
+                (0, 0, a),
+                (0, 0, b),
+                (0, 0, c),
+                (1, 1, (0, 1, 1, 0)),
+                (1, 1, (0, 0, 1, 1)),
+                (1, 1, (0, 1, 0, 1)),
+                (1, 2, a),
+            ],
+        ),
+    }
+    if it == 2:
+        pinned = [("X", "a"), ("Y", "h"), ("Z", "i")]
+        nets["inversion-pinned chains"] = (pinned, [(0, 0, a), (1, 1, b), (2, 2, (1, 0, 0, 0))])
+        nets["inversion-pinned layer and dimer"] = (pinned[1:], [(0, 0, a), (0, 0, (0, 1, 1, 0)), (1, 1, (1, 0, 0, 1))])
+    return nets
+
+
+def _canonical_rows(it: int, sites: Sequence[Any], rows: Sequence[Any]) -> list[Any]:
+    """The rows in the search's normal form (ends ordered, element reduced by the site stabilisers)."""
+    tables = _tables(it)
+    H = [tables.letter(letter).H for _, letter in sites]
+    out = []
+    for i, j, g in rows:
+        if i > j:
+            i, j, g = j, i, tables.inv(g)
+        out.append((i, j, tables.canon(H[i], H[j], g, i == j)))
+    return out
+
+
+def _move3(it: int, sites: Sequence[Any], rows: Sequence[Any], X: Matrix3) -> tuple[list[Any], list[Any]]:
+    """The same net described in the 3x3 cell ``X``."""
+    tables, cell = _tables(it), _cell(it, X)
+    return [(cls, cell.letter(letter)[0]) for cls, letter in sites], [_moved(tables, cell, sites, row) for row in rows]
+
+
+def _random_cell3(rng: random.Random) -> Matrix3:
+    """A random unimodular 3x3 cell change with entries up to 2."""
+    while True:
+        X = tuple(tuple(rng.randint(-2, 2) for _ in range(3)) for _ in range(3))
+        if cells._det3(X) in (1, -1):
+            return X
+
+
+def _fractions(G: Any) -> tuple[tuple[F, ...], ...]:
+    return tuple(tuple(F(x) for x in row) for row in G)
+
+
+@cache
+def _unimodular_box(bound: int) -> Any:
+    """Every integer 3x3 matrix with entries in ``-bound..bound`` and determinant ±1, as an array."""
+    rows = np.array(list(product(range(-bound, bound + 1), repeat=3)), dtype=np.int64)
+    i, j = np.indices((len(rows), len(rows))).reshape(2, -1)
+    det = np.cross(rows[i], rows[j]) @ rows.T  # det(r1, r2, r3) = r3 · (r1 × r2)
+    pair, k = np.nonzero(np.abs(det) == 1)
+    return np.stack([rows[i[pair]], rows[j[pair]], rows[k]], axis=1)
+
+
+def _integer_form(G: Any) -> Any:
+    """``G`` scaled to integers (the order of forms is unchanged)."""
+    scale = 1
+    for row in G:
+        for x in row:
+            scale = scale * F(x).denominator // math.gcd(scale, F(x).denominator)
+    return np.array([[int(F(x) * scale) for x in row] for row in G], dtype=np.int64)
+
+
+def _kappa_least(M: Any, G: Any) -> tuple[Any, tuple[int, ...]]:
+    """The matrices of ``M`` with the least ``κ(X G Xᵀ)``, and that least key of the scaled form."""
+    Fs = M @ _integer_form(G) @ M.transpose(0, 2, 1)
+    keys = np.stack([Fs[:, 0, 0], Fs[:, 1, 1], Fs[:, 2, 2], Fs[:, 1, 2], Fs[:, 0, 2], Fs[:, 0, 1]], axis=1)
+    least = keys[np.lexsort(keys.T[::-1])[0]]
+    return M[np.all(keys == least, axis=1)], tuple(int(x) for x in least)
+
+
+# §5.5: the full bond Gram form of P1 and P-1 nets
+@pytest.mark.parametrize("it", TRICLINIC)
+def test_triclinic_bond_gram_equals_the_p1_expansion_and_transforms_with_the_cell(it: int) -> None:
+    tables, rng = _tables(it), random.Random(f"gram3-{it}")
+    for name, (sites, rows) in _triclinic_nets(it).items():
+        sites0, rows0 = scramble(tables, sites, _canonical_rows(it, sites, rows), rng)
+        G = cells._full_bond_gram(tables, sites0, rows0)
+        assert [list(row) for row in G] == _p1_gram(tables, sites0, rows0), name
+        # other reference atoms and numbering leave it, a cell change X gives X G Xᵀ
+        assert cells._full_bond_gram(tables, *scramble(tables, sites0, rows0, rng, change_description=False)) == G
+        X = _random_cell3(rng)
+        assert cells._full_bond_gram(tables, *_move3(it, sites0, rows0, X)) == cells._form3(X, G), name
+
+
+def _class_key(it: int, X: Any, G: Any) -> tuple[Any, ...]:
+    """``X G`` in P1, ``(X mod 2, ±X G)`` in P-1: descriptions in one class give one string (Lemma A)."""
+    XG = tuple(int(x) for x in (np.array(X) @ _integer_form(G)).flat)
+    if it == 1:
+        return XG
+    return tuple(int(x) % 2 for x in np.array(X).flat), max(XG, tuple(-x for x in XG))
+
+
+# §5.3: the cells are a transversal of the classes of every reduction in a box; the extended profile
+# also compares the least form over the box -2..2
+@pytest.mark.parametrize(
+    "it,name,bound",
+    _profile(
+        [(it, name, 1) for it in TRICLINIC for name in _triclinic_nets(it) if name != "molecule"],
+        [(it, name, 2) for it in TRICLINIC for name in _triclinic_nets(it) if name != "molecule"],
+    ),
+)
+def test_triclinic_cells_are_a_transversal_of_the_reductions_in_a_box(it: int, name: str, bound: int) -> None:
+    tables = _tables(it)
+    sites, rows = _triclinic_nets(it)[name]
+    rows = _canonical_rows(it, sites, rows)
+    G = cells._full_bond_gram(tables, sites, rows)
+    found, rank0 = cells._cell_candidates(tables, sites, rows)
+    assert not rank0 and (it == 2 or all(cells._det3(X) == 1 for X in found))  # P1: proper cells
+    assert len({cells._kappa(cells._form3(X, G)) for X in found}) == 1
+    box = _unimodular_box(bound)
+    if it == 1:
+        box = box[np.rint(np.linalg.det(box.astype(float))) == 1]
+    reductions, least = _kappa_least(box, G)
+    assert least == tuple(int(x) for x in _kappa_least(np.array([found[0]]), G)[1])
+    keys = [_class_key(it, X, G) for X in found]
+    assert len(set(keys)) == len(keys)  # one cell per class
+    assert {_class_key(it, X, G) for X in reductions} == set(keys)
+
+
+def _rank3_forms(count: int, rng: random.Random) -> dict[str, tuple[tuple[F, ...], ...]]:
+    """Boundary forms of the reviews, then random definite forms ``B Bᵀ / 7``."""
+    out = {
+        "cubic P": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+        "fcc": ((2, 1, 1), (1, 2, 1), (1, 1, 2)),
+        "bcc": ((3, -1, -1), (-1, 3, -1), (-1, -1, 3)),
+        "hexagonal": ((2, -1, 0), (-1, 2, 0), (0, 0, 3)),
+        "hexagonal c = a": ((2, -1, 0), (-1, 2, 0), (0, 0, 2)),
+        "tetragonal": ((1, 0, 0), (0, 1, 0), (0, 0, 2)),
+        "tetragonal I": ((2, 0, 1), (0, 2, 1), (1, 1, 3)),
+        "orthorhombic": ((1, 0, 0), (0, 2, 0), (0, 0, 3)),
+        "monoclinic": ((2, 0, -1), (0, 3, 0), (-1, 0, 4)),
+        "rhombohedral +": ((3, 1, 1), (1, 3, 1), (1, 1, 3)),
+        "rhombohedral -": ((4, -1, -1), (-1, 4, -1), (-1, -1, 4)),
+        "type I boundary": ((2, 1, 1), (1, 3, 1), (1, 1, 4)),
+        "a = b, mixed": ((2, 1, 0), (1, 2, 1), (0, 1, 5)),
+        "F23 = F22/2 boundary": ((2, 0, 0), (0, 4, 2), (0, 2, 5)),
+        "all boundary": ((4, 2, 2), (2, 4, 2), (2, 2, 4)),
+        "obtuse boundary": ((4, -2, -1), (-2, 4, -1), (-1, -1, 4)),
+    }
+    while len(out) < 16 + count:
+        B = tuple(tuple(rng.randint(-3, 3) for _ in range(3)) for _ in range(3))
+        if cells._det3(B):
+            out[f"random {len(out) - 16}"] = tuple(tuple(F(x, 7) for x in row) for row in cells._form3(B, UNIT3))
+    return {name: _fractions(G) for name, G in out.items()}
+
+
+# §5.4: the κ enumeration of rank 3 against brute force, covariance and the automorphism count
+@pytest.mark.parametrize("count", [4, pytest.param(40, marks=pytest.mark.extended)])
+def test_rank_three_kappa_cells_equal_a_brute_force(count: int) -> None:
+    rng = random.Random(f"kappa-{count}")
+    box, unit_box = _unimodular_box(2), _unimodular_box(1)
+    for name, G in _rank3_forms(count, rng).items():
+        # move to a κ-least cell first, so that every κ-least cell lies in the box
+        G0 = cells._form3(cells._kappa_cells(G)[0], G)
+        found = cells._kappa_cells(G0)
+        expected, _ = _kappa_least(box, G0)
+        assert sorted(found) == sorted(tuple(map(tuple, X.tolist())) for X in expected), name
+        # |T| = |Aut(F*)|, the automorphisms of a reduced form having entries in -1..1
+        F0 = _integer_form(cells._form3(found[0], G0))
+        automorphisms = np.all(unit_box @ F0 @ unit_box.transpose(0, 2, 1) == F0, axis=(1, 2)).sum()
+        assert len(found) == automorphisms, name
+        assert sorted(cells._triclinic_cells(2, G0)) == sorted(X for X in found if cells._det3(X) == 1)
+        # covariance: the κ-least cells of Y G0 Yᵀ are those of G0 times Y⁻¹
+        Y = tuple(map(tuple, box[rng.randrange(len(box))].tolist()))
+        assert sorted(cells._mul3(X, Y) for X in cells._kappa_cells(cells._form3(Y, G0))) == sorted(found), name
+
+
+def test_rank_three_kappa_cells_end_on_a_long_shear() -> None:
+    # Selling reduction is linear in the shear; 20 000 still ends quickly
+    shear = ((1, 0, 0), (0, 1, 0), (20000, 0, 1))
+    G = cells._form3(shear, _fractions(UNIT3))
+    found = cells._triclinic_cells(2, G)
+    assert len(found) == 24 and {cells._form3(X, G) for X in found} == {_fractions(UNIT3)}
+
+
+# §5.7: P-1's action set is the 168 0/1 matrices with odd determinant (golden, in the kept order:
+# the identity, then by entry sum and entries), each after every one of the eight half shifts
+P1BAR_GOLDEN = (
+    "100010001 001010100 001100010 010001100 010100001 100001010 001010101 001010110 001011100 "
+    "001100011 001100110 001101010 001110010 001110100 010001101 010001110 010011100 010100011 "
+    "010100101 010101001 010101100 010110001 011001100 011010100 011100001 011100010 100001011 "
+    "100001110 100010011 100010101 100011001 100011010 100101010 100110001 101001010 101010001 "
+    "101010100 101100010 110001010 110001100 110010001 110100001 001010111 001011101 001011110 "
+    "001100111 001101011 001101110 001110011 001110101 001111010 001111100 010001111 010011101 "
+    "010011110 010100111 010101011 010101110 010110011 010110101 010111001 010111100 011001101 "
+    "011001110 011010101 011010110 011100101 011100110 011101001 011101010 011101100 011110001 "
+    "011110010 011110100 100001111 100010111 100011101 100011110 100101011 100101110 100110011 "
+    "100110101 100111001 100111010 101001011 101001110 101010011 101010110 101011001 101011010 "
+    "101011100 101100011 101100110 101110001 101110010 101110100 110001011 110001101 110010011 "
+    "110010101 110011001 110011010 110011100 110100011 110100101 110101001 110101010 110101100 "
+    "111001010 111001100 111010001 111010100 111100001 111100010 001011111 001101111 001111011 "
+    "001111101 010011111 010110111 010111011 010111110 011001111 011010111 011111001 011111010 "
+    "100101111 100110111 100111101 100111110 101001111 101100111 101111001 101111100 110010111 "
+    "110100111 110111010 110111100 111001011 111001101 111010011 111010110 111011001 111011010 "
+    "111100101 111100110 111101001 111101100 111110010 111110100 011101111 011110111 011111101 "
+    "011111110 101011111 101110111 101111011 101111110 110011111 110101111 110111011 110111101 "
+    "111011101 111011110 111101011 111101110 111110011 111110101"
+)
+P1BAR_MATRICES = P1BAR_GOLDEN.split()
+
+
+def _entries(action: AffineOperation) -> str:
+    return "".join(str(int(x)) for row in action.matrix.to_fractions() for x in row)
+
+
+def test_p1bar_actions_are_the_zero_one_matrices_after_every_half_shift() -> None:
+    p1bar, p1 = Spacegroup.standard(2), Spacegroup.standard(1)
+    kept = [_entries(sigma) for sigma in _cell_changes(p1bar)]
+    assert kept == P1BAR_MATRICES
+    odd = [
+        m
+        for m in product("01", repeat=9)
+        if cells._det3([[int(x) for x in m[3 * r : 3 * r + 3]] for r in range(3)]) % 2
+    ]
+    assert sorted(kept) == sorted("".join(m) for m in odd) and len(kept) == 168
+    assert all(sigma.determinant() in (1, -1) for sigma in _cell_changes(p1bar))
+    # at matrix level: x -> M (x + h), so the shift is M⁻¹ v modulo the lattice
+    found: Counter[tuple[str, tuple[F, ...]]] = Counter()
+    for action in _actions(p1bar):
+        shift = tuple(x % 1 for x in (action.matrix.inv() * action.vector).to_fractions())
+        found[_entries(action), shift] += 1
+    halves = set(product((F(0), F(1, 2)), repeat=3))
+    assert found == Counter({(m, h): 1 for m in P1BAR_MATRICES for h in halves})
+    # P1: the identity and the inversion
+    assert sorted(_entries(a) for a in _actions(p1)) == ["-1000-1000-1", "100010001"]
+    assert not any(any(a.vector.to_fractions()) for a in _actions(p1))

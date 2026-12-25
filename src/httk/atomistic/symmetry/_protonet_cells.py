@@ -1,13 +1,16 @@
-"""Cells chosen from a monoclinic bonding net (private).
+"""Cells chosen from a bonding net of groups 1 to 15 (private).
 
 The net search of :mod:`~httk.atomistic.symmetry.protonet` minimises over a finite set ``E`` of
 equivalent descriptions, which is closed in signature but not under the infinitely many changes
-between valid cells of groups 3 to 15. This module computes, from the net alone, a finite set
-``T(D)`` of ac cell changes ``X = [[a, b], [c, d]]`` (acting as ``[[a, 0, b], [0, 1, 0], [c, 0, d]]``
-on fractional coordinates) such that the least key over ``E . T(D)`` is the same for every
-description of the net:
+between valid cells of groups 1 to 15. This module computes, from the net alone, a finite set
+``T(D)`` of integer cell changes ``X`` (3x3, acting as ``x' = X x`` on fractional coordinates)
+such that the least key over ``E . T(D)`` is the same for every description of the net. Every
+set is built from the exact barycentric bond Gram form ``G`` of the net, which transforms as
+``X G Xᵀ``.
 
-- the exact barycentric bond Gram form ``G`` of the net (its ac block transforms as ``X G Xᵀ``);
+Monoclinic groups (3 to 15) change only the ac plane, ``X = [[a, 0, b], [0, 1, 0], [c, 0, d]]``
+with ac block ``[[a, b], [c, d]]``, and use the ac block of ``G``:
+
 - rank 2: every cell of ``Γ`` reducing ``G``, ties kept;
 - rank 1: the reduced cells modulo shears along the periodic direction by multiples of the
   anchor level ``d``;
@@ -15,17 +18,33 @@ description of the net:
 - only finite components: the identity alone.
 
 ``Γ`` is the group of ac cell changes mapping the standard setting onto itself. Every set is
-taken modulo ``±I``, which the tabulated actions already contain. The construction and its
-proofs are in the workspace design note ``docs/plans/PROTONET_CELL_FROM_NET_DESIGN.md``.
+taken modulo ``±I``, which the tabulated actions already contain.
+
+Triclinic groups (P1 and P-1) use the full form. Its rank ``r`` is the dimension of the sum of
+the components' periodicity spans; for ``0 < r < 3`` a determinant-1 completion ``B₀`` puts that
+span last, ``B₀ G B₀ᵀ = diag(0, H)`` with ``H`` definite, and the cells act on the left of ``B₀``:
+
+- rank 3: every proper cell with the least ``κ(X G Xᵀ)``, ``κ(F) = (F11, F22, F33, F23, F13,
+  F12)``, found from the class minima of a Selling-reduced superbase;
+- rank 2: ``diag(det A, A) B₀`` in P1, and ``[[1, 0], [b, A]] B₀`` modulo ``±`` with the residues
+  ``b ∈ {0, 1}²`` in P-1, for every reduced cell ``A`` of ``H``;
+- rank 1: ``B₀`` and ``diag(1, -1, -1) B₀`` in P1, and ``[[C, 0], [b, 1]] B₀`` in P-1, ``C`` the six
+  0/1 lifts of ``GL₂(𝔽₂)`` and ``b ∈ {0, 1}²``;
+- rank 0: the identity alone.
+
+The constructions and their proofs are in the workspace design notes
+``docs/plans/PROTONET_CELL_FROM_NET_DESIGN.md`` (groups 3 to 15) and
+``docs/plans/PROTONET_TRICLINIC_CELLS_DESIGN.md`` (groups 1 and 2).
 """
 
 import math
 from collections.abc import Sequence
 from fractions import Fraction
 from functools import cache
-from itertools import product
+from itertools import permutations, product
 from typing import TYPE_CHECKING
 
+from httk.atomistic.symmetry._lattice import _det3, _p1_class_minima
 from httk.atomistic.symmetry.limits import _checkpoint
 
 if TYPE_CHECKING:
@@ -35,14 +54,24 @@ __all__: list[str] = []
 
 type _Matrix2 = tuple[tuple[int, int], tuple[int, int]]
 type _Form = tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction]]
+type _Matrix3 = tuple[tuple[int, ...], ...]  # 3x3, rows
+type _Form3 = tuple[tuple[Fraction, ...], ...]  # 3x3 symmetric, rows
 
 _UNIT: _Matrix2 = ((1, 0), (0, 1))
+_UNIT3: _Matrix3 = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+# P-1 (anchor level d = 2): the six 0/1 lifts of GL2(F2) and the residues {0, 1}²
+_GL2_F2: tuple[_Matrix2, ...] = tuple(
+    ((a, b), (c, d)) for a, b, c, d in product((0, 1), repeat=4) if (a * d - b * c) % 2
+)
+_RESIDUES = tuple(product((0, 1), repeat=2))
 # d: the anchors w/2 of the elements with ac-linear part -I lie in (1/d) Z^2 (design note, section 2.2)
 _ANCHOR_LEVEL = {3: 2, 4: 2, 5: 4, 6: 1, 7: 1, 8: 1, 9: 1, 10: 2, 11: 2, 12: 4, 13: 4, 14: 4, 15: 4}
 
 
 def _in_gamma(it_number: int, X: _Matrix2) -> bool:
     """Whether an integer ac cell change maps the standard setting of a group 3 to 15 onto itself.
+
+    For a group 1 or 2 there is nothing to keep, so this is the unrestricted ``GL₂(ℤ)``.
 
     :param it_number: The International Tables number.
     :param X: The ac block.
@@ -94,13 +123,94 @@ def _completion(t: tuple[int, int]) -> _Matrix2:
     return ((x, -old_q), (y, old_p))  # x p + y q = 1
 
 
+def _mul3(A: _Matrix3, B: _Matrix3) -> _Matrix3:
+    """Multiply two 3x3 integer matrices."""
+    columns = tuple(zip(*B, strict=True))
+    return tuple(tuple(a0 * b0 + a1 * b1 + a2 * b2 for b0, b1, b2 in columns) for a0, a1, a2 in A)
+
+
+def _form3(X: _Matrix3, G: _Form3) -> _Form3:
+    """Return ``X G Xᵀ``."""
+    XG = [[sum((X[r][k] * G[k][c] for k in range(3)), Fraction(0)) for c in range(3)] for r in range(3)]
+    return tuple(tuple(sum((XG[r][k] * X[c][k] for k in range(3)), Fraction(0)) for c in range(3)) for r in range(3))
+
+
+def _kappa(F: _Form3) -> tuple[Fraction, ...]:
+    """The order of triclinic forms, least first: ``(F11, F22, F33, F23, F13, F12)``; the bonded span sorts last."""
+    return F[0][0], F[1][1], F[2][2], F[1][2], F[0][2], F[0][1]
+
+
+def _embed(X: _Matrix2) -> _Matrix3:
+    """Return the 3x3 cell change ``[[a, 0, b], [0, 1, 0], [c, 0, d]]`` of an ac block."""
+    (a, b), (c, d) = X
+    return (a, 0, b), (0, 1, 0), (c, 0, d)
+
+
+def _primitive(v: Sequence[Fraction]) -> tuple[int, ...]:
+    """Return the primitive integer vector along a nonzero rational vector, first nonzero entry positive."""
+    scale = math.lcm(*(x.denominator for x in v))
+    w = [int(x * scale) for x in v]
+    g = math.gcd(*w) * (1 if next(x for x in w if x) > 0 else -1)
+    return tuple(x // g for x in w)
+
+
+def _to_axis(t: Sequence[int], axis: int) -> _Matrix3:
+    """Return a determinant-1 integer matrix ``Y`` with ``Y t = e_axis``, for a primitive ``t`` (Euclid on rows)."""
+    Y = [list(row) for row in _UNIT3]
+    v = list(t)
+    while sum(1 for x in v if x) > 1:
+        i, j = sorted((k for k in range(3) if v[k]), key=lambda k: abs(v[k]))[:2]
+        q = v[j] // v[i]
+        v[j] -= q * v[i]
+        Y[j] = [a - q * b for a, b in zip(Y[j], Y[i], strict=True)]
+    p = next(k for k in range(3) if v[k])
+    if v[p] < 0:
+        Y[p] = [-a for a in Y[p]]
+    Y[p], Y[axis] = Y[axis], Y[p]
+    if _det3(Y) < 0:  # another row: its image coordinate is 0
+        Y[(axis + 1) % 3] = [-a for a in Y[(axis + 1) % 3]]
+    return tuple(tuple(row) for row in Y)
+
+
+def _inverse3(A: _Matrix3) -> _Matrix3:
+    """Invert a unimodular 3x3 integer matrix (the adjugate times the determinant)."""
+    det = _det3(A)
+    return tuple(
+        tuple(
+            det
+            * (
+                A[(c + 1) % 3][(r + 1) % 3] * A[(c + 2) % 3][(r + 2) % 3]
+                - A[(c + 1) % 3][(r + 2) % 3] * A[(c + 2) % 3][(r + 1) % 3]
+            )
+            for c in range(3)
+        )
+        for r in range(3)
+    )
+
+
 # ---------------------------------------------------------------------------------------------
 # the bond Gram form
 # ---------------------------------------------------------------------------------------------
 def _bond_gram(
     tables: "_GroupTables", sites: Sequence[tuple[object, str]], rows: Sequence["_Row"]
 ) -> tuple[_Form, Fraction]:
-    """Return the ac block and the bb entry of the exact barycentric bond Gram form of a net.
+    """Return the ac block and the bb entry of the exact barycentric bond Gram form of a monoclinic net.
+
+    :param tables: The group tables.
+    :param sites: ``(class id, Wyckoff letter)`` per site.
+    :param rows: ``(i, j, element)`` per row.
+    :return: ``(G_ac, G_bb)``.
+    """
+    G = _full_bond_gram(tables, sites, rows)
+    return ((G[0][0], G[0][2]), (G[2][0], G[2][2])), G[1][1]
+
+
+def _full_bond_gram(tables: "_GroupTables", sites: Sequence[tuple[object, str]], rows: Sequence["_Row"]) -> _Form3:
+    """Return ``Σ_r m_r d_r d_rᵀ`` over the rows' bond vectors at the exact barycentric placement.
+
+    In P1 and P-1 every operation's linear part is ``±I``, so this is the net's bond Gram form; in
+    groups 3 to 15 only its ac block and bb entry are (the off-block products of one row's
+    representative bond are not invariant), which :func:`_bond_gram` returns.
 
     The unknowns are the free parameters of each site's reference atom. Row ``r`` gives the bond
     vector ``d_r``, affine in them, weighted by the number of bonds of its orbit in the cell
@@ -110,7 +220,7 @@ def _bond_gram(
     :param tables: The group tables.
     :param sites: ``(class id, Wyckoff letter)`` per site.
     :param rows: ``(i, j, element)`` per row.
-    :return: ``(G_ac, G_bb)``.
+    :return: The symmetric 3x3 form.
     """
     charts = {}
     for _, letter in sites:
@@ -144,11 +254,13 @@ def _bond_gram(
                     N[p][q] = N[p].get(q, Fraction(0)) + m * vp * vq
                 R[p] -= m * vp * b_r
     u = _particular_solution(N, R)
-    gxx = gxz = gzz = gyy = Fraction(0)
+    G = [[Fraction(0)] * 3 for _ in range(3)]
     for m, A, b in terms:
-        dx, dy, dz = (b[r] + sum(v * u[k] for k, v in A[r].items()) for r in range(3))
-        gxx, gxz, gzz, gyy = gxx + m * dx * dx, gxz + m * dx * dz, gzz + m * dz * dz, gyy + m * dy * dy
-    return ((gxx, gxz), (gxz, gzz)), gyy
+        d = [b[r] + sum(v * u[k] for k, v in A[r].items()) for r in range(3)]
+        for r in range(3):
+            for c in range(3):
+                G[r][c] += m * d[r] * d[c]
+    return tuple(tuple(row) for row in G)
 
 
 def _bond_weight(tables: "_GroupTables", sites: Sequence[tuple[object, str]], i: int, j: int, g: "_Element") -> int:
@@ -308,28 +420,108 @@ def _modulo_sign(cells: Sequence[_Matrix2]) -> tuple[_Matrix2, ...]:
     return tuple(kept)
 
 
+def _kappa_cells(G: _Form3) -> list[_Matrix3]:
+    """Return every cell ``X`` (determinant ±1) with the least ``κ(X G Xᵀ)``, ties kept, for a definite ``G``.
+
+    The least diagonal is the lexicographically least triple of class minima over ordered triples
+    of independent classes of ``L/2L``, and every row of such a basis is least in its class
+    (:func:`~httk.atomistic.symmetry._lattice._p1_class_minima`); the off-diagonal entries only
+    break ties. The rows are integer row vectors in the coordinates of ``G``.
+    """
+    minima = _p1_class_minima(G)
+    best: tuple[Fraction, ...] | None = None
+    triples: list[tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]] = []
+    for classes in permutations(minima, 3):
+        if not _det3(classes) % 2:
+            continue  # dependent modulo 2
+        norms = tuple(minima[c][0] for c in classes)
+        if best is None or norms < best:
+            best, triples = norms, []
+        if norms == best:
+            triples.append(classes)
+    cells = []
+    for classes in triples:
+        for X in product(*(minima[c][1] for c in classes)):
+            _checkpoint()
+            if _det3(X) in (1, -1):  # minimizers of independent classes can have determinant ±3
+                cells.append(X)
+    least = min(_kappa(_form3(X, G)) for X in cells)
+    return [X for X in cells if _kappa(_form3(X, G)) == least]
+
+
+def _triclinic_cells(it_number: int, G: _Form3) -> tuple[_Matrix3, ...]:
+    """Return the cells ``T(D)`` of a P1 (1) or P-1 (2) net from its bond Gram form ``G``.
+
+    Under P-1's 0/1 action matrices the search's de-duplication merges the rank-1 and rank-2
+    residue cells (and the rank-1 lifts) into one; they are kept so that the transversal does not
+    depend on the particular action matrices.
+
+    :param it_number: 1 or 2.
+    :param G: The full bond Gram form.
+    :return: The cells; in P-1 one of each pair ``±X``, in P1 proper cells only.
+    """
+    if _det3(G):  # rank 3: one of ±X is proper
+        return tuple(X for X in _kappa_cells(G) if _det3(X) == 1)
+    columns = [tuple(G[r][c] for r in range(3)) for c in range(3)]
+    normals = [
+        (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        for u, v in ((columns[0], columns[1]), (columns[0], columns[2]), (columns[1], columns[2]))
+    ]
+    normal = next((n for n in normals if any(n)), None)
+    if normal is not None:  # rank 2: first row of B0 the primitive normal of the bonded plane
+        B0 = tuple(zip(*_inverse3(_to_axis(_primitive(normal), 0)), strict=True))
+        F = _form3(B0, G)
+        reduced = _reduced_cells(it_number, ((F[1][1], F[1][2]), (F[2][1], F[2][2])))
+        if it_number == 1:
+            blocks: list[_Matrix3] = [
+                ((A[0][0] * A[1][1] - A[0][1] * A[1][0], 0, 0), (0, *A[0]), (0, *A[1])) for A in reduced
+            ]
+        else:
+            blocks = [((1, 0, 0), (b0, *A[0]), (b1, *A[1])) for A in _modulo_sign(reduced) for b0, b1 in _RESIDUES]
+    elif any(G[k][k] for k in range(3)):  # rank 1: B0 maps the primitive periodic direction onto e3
+        B0 = _to_axis(_primitive(next(column for k, column in enumerate(columns) if G[k][k])), 2)
+        if it_number == 1:
+            blocks = [_UNIT3, ((1, 0, 0), (0, -1, 0), (0, 0, -1))]
+        else:
+            blocks = [
+                ((C[0][0], C[0][1], 0), (C[1][0], C[1][1], 0), (b0, b1, 1)) for C in _GL2_F2 for b0, b1 in _RESIDUES
+            ]
+    else:
+        return (_UNIT3,)  # only finite components (Lemma M)
+    return tuple(_mul3(B, B0) for B in blocks)
+
+
 def _cell_candidates(
-    tables: "_GroupTables", sites: Sequence[tuple[object, str]], rows: Sequence["_Row"]
-) -> tuple[tuple[_Matrix2, ...], bool]:
-    """Return the cells ``T(D)`` to apply before the equivalent descriptions, for a group 3 to 15.
+    tables: "_GroupTables",
+    sites: Sequence[tuple[object, str]],
+    rows: Sequence["_Row"],
+    full_gram: _Form3 | None = None,
+) -> tuple[tuple[_Matrix3, ...], bool]:
+    """Return the cells ``T(D)`` to apply before the equivalent descriptions, for a group 1 to 15.
 
     :param tables: The group tables.
     :param sites: ``(class id, Wyckoff letter)`` per site.
     :param rows: ``(i, j, element)`` per row.
-    :return: The cells, and whether the net has rank 0 with a component periodic along b (then the
-        cells already cover every linear part, and the tabulated set suffices).
+    :param full_gram: In groups 1 and 2, the net's full bond Gram form when the caller has it.
+    :return: The 3x3 cells, and whether the net is monoclinic of rank 0 with a component periodic
+        along b (then the cells already cover every linear part, and the tabulated set suffices).
     """
     it_number = tables.spacegroup.it_number
+    if it_number <= 2:
+        G3 = _full_bond_gram(tables, sites, rows) if full_gram is None else full_gram
+        return _triclinic_cells(it_number, G3), False
     G, gbb = _bond_gram(tables, sites, rows)
     det = G[0][0] * G[1][1] - G[0][1] * G[1][0]
+    cells: Sequence[_Matrix2] = (_UNIT,)  # only finite components (Lemma M)
+    rank0 = False
     if det:
-        return _modulo_sign(_reduced_cells(it_number, G)), False
-    if G[0][0] or G[1][1]:
+        cells = _modulo_sign(_reduced_cells(it_number, G))
+    elif G[0][0] or G[1][1]:
         u = (G[0][0], G[1][0]) if G[0][0] else (G[0][1], G[1][1])
         scale = math.lcm(u[0].denominator, u[1].denominator)
         x, y = int(u[0] * scale), int(u[1] * scale)
         g = math.gcd(x, y)
-        return tuple(_rank1_cells(it_number, (x // g, y // g))), False
-    if gbb:
-        return _congruence_cells(it_number, _ANCHOR_LEVEL[it_number]), True
-    return (_UNIT,), False  # only finite components (Lemma M)
+        cells = _rank1_cells(it_number, (x // g, y // g))
+    elif gbb:
+        cells, rank0 = _congruence_cells(it_number, _ANCHOR_LEVEL[it_number]), True
+    return tuple(map(_embed, cells)), rank0

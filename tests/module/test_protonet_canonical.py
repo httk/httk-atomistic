@@ -22,6 +22,7 @@ from _protonet_support import (
 from conftest import TESTS_DIR, profiled
 
 from httk.atomistic.models.bareprototype.bareprototype import BarePrototype
+from httk.atomistic.symmetry import _protonet_cells as cells
 from httk.atomistic.symmetry._wyckoff_actions import compile_wyckoff_action
 from httk.atomistic.symmetry.affine_operation import AffineOperation
 from httk.atomistic.symmetry.canonical_classification import canonical_bare_prototype
@@ -32,7 +33,6 @@ from httk.atomistic.symmetry.protonet import (
     _canonical_net,
     _CanonicalNet,
     _cell,
-    _cell_candidates,
     _mat_mul,
     _moved,
     _search,
@@ -120,22 +120,35 @@ def _case(name: str) -> tuple[int, list[Any], list[Any], list[list[float]], list
 
 
 def _oracle_net(it: int, sites: Any, rows: Any, shapes: Any = None) -> dict[str, Any]:
-    """The oracle's net; in groups 3 to 15 its least key over the cells chosen from the net (task 4.2).
+    """The oracle's net; in groups 1 to 15 its least key over the cells chosen from the net (tasks 4.2, 4.3).
 
     The oracle searches the equivalent descriptions alone; the cells come from production's
-    ``_cell_candidates``, which ``test_protonet_cells.py`` tests on its own.
+    ``_cell_candidates``, which ``test_protonet_cells.py`` tests on its own. In P-1 with a periodic
+    component the literal tier: every (cell ``X``, action ``P``) pair ranks by the form key of
+    ``L = P X`` right after the bare key, with no de-duplication.
     """
-    if not 3 <= it <= 15:
+    if it > 15:
         return oracle.canonical_net(it, sites, rows, shapes=shapes)
     tables = _tables(it)
+    G = cells._full_bond_gram(tables, sites, rows) if it == 2 else None
+    tiered = G is not None and any(x for row in G for x in row)
     best: tuple[Any, ...] | None = None
     result: dict[str, Any] = {}
-    for X in _cell_candidates(tables, sites, rows)[0]:
+    for X in cells._cell_candidates(tables, sites, rows)[0]:
         cell = _cell(it, X)
         moved = [(cls, cell.letter(letter)[0]) for cls, letter in sites]
-        hand = X[0][0] * X[1][1] - X[0][1] * X[1][0]
+
+        def form(action: Any, X: Any = X) -> Any:
+            P = tuple(tuple(int(x) for x in row) for row in action.matrix.to_fractions())
+            return cells._kappa(cells._form3(cells._mul3(P, X), G))
+
         expected = oracle.canonical_net(
-            it, moved, [_moved(tables, cell, sites, row) for row in rows], hand=hand, shapes=shapes
+            it,
+            moved,
+            [_moved(tables, cell, sites, row) for row in rows],
+            hand=cells._det3(X),
+            shapes=shapes,
+            form=form if tiered else None,
         )
         key = expected["cand"]
         if best is None or key < best:
@@ -147,7 +160,7 @@ def _oracle_net(it: int, sites: Any, rows: Any, shapes: Any = None) -> dict[str,
 
 def _real_cell(it: int, real: Any) -> Any:
     """The compiled cell of a realisation, ``None`` for the identity, which the search does not apply."""
-    return None if real.cell == ((1, 0), (0, 1)) else _cell(it, real.cell)
+    return None if real.cell == cells._UNIT3 else _cell(it, real.cell)
 
 
 @cache
@@ -171,7 +184,13 @@ def _profile(normal: tuple[Any, ...], extended: tuple[Any, ...]) -> list[Any]:
 
 # The oracle builds its tables of 225 in ~40 s and of 227 in ~23 s (2 ~580 s and 47 ~320 s are full
 # only): the tests needing one share an xdist group, so each worker builds it once (lru_cache by number).
+# nets given as sites and rows, for the oracle besides CASES: (it, sites, rows, shapes); Codex's
+# "periodic g" (a definite Gram form) exercises the P-1 form tier, which pminus1-centre's zero form does not
+ORACLE_NETS: dict[str, tuple[int, list[tuple[str, str]], list[Any], list[str | None]]] = {
+    "periodic g": (2, [("X", "g")], [(0, 0, (0, 1, 1, 0)), (0, 0, (0, 0, 1, 1)), (0, 0, (0, 1, 0, 1))], ["OC6"]),
+}
 ORACLE_GROUPS: dict[Any, str] = {
+    **dict.fromkeys(("pminus1-centre", "periodic g"), "oracle-2"),  # one worker builds P-1's tables once
     **dict.fromkeys((225, "nacl", "nacl-exchanged", "structreading/225.cif"), "oracle-225"),
     **dict.fromkeys((227, "diamond", "structreading/227.cif"), "oracle-227"),
 }
@@ -281,12 +300,12 @@ def test_actions_close_in_signature(it: int) -> None:
         assert _closes(it)
 
 
-LOW_SYMMETRY = tuple(range(2, 16))
+LOW_SYMMETRY = tuple(range(1, 16))
 
 
 def _cell_changes(tables: Any) -> list[Any]:
-    """Compiled cell changes that map the group onto itself: elementary matrices (P-1), else ac-plane ones."""
-    if tables.spacegroup.it_number == 2:
+    """Compiled cell changes that map the group onto itself: elementary matrices (P1, P-1), else ac-plane ones."""
+    if tables.spacegroup.it_number <= 2:
         matrices = [
             tuple(tuple(int(r == c) + sign * int((r, c) == (i, j)) for c in range(3)) for r in range(3))
             for i in range(3)
@@ -351,15 +370,15 @@ def test_labels_do_not_depend_on_the_cell(it: int, draws: int) -> None:
 )
 def test_molecular_nets_do_not_depend_on_the_cell(it: int, nets: int, changes: int) -> None:
     # task 4.1: a three-atom molecule, alone and bonded to its image through an inversion centre,
-    # each described in random other cells (the brief's 5 x 4 per kind); periodic monoclinic nets
-    # are in test_protonet_cells.py, and periodic P-1 nets stay cell-relative (D7)
+    # each described in random other cells (the brief's 5 x 4 per kind), and (tasks 4.2, 4.3) a chain
+    # along a; more periodic nets are in test_protonet_cells.py and test_protonet_triclinic.py
     tables, rng = _tables(it), random.Random(f"cell-nets-{it}")
     generators = _cell_changes(tables)
     general = max(tables.spacegroup.wyckoff, key=lambda w: (w.free_count, w.multiplicity)).letter
     sites = [("X", general), ("Y", general), ("Z", general)]
     molecule = [(0, 1, (0, 0, 0, 0)), (1, 2, (0, 0, 0, 0))]
     centres = [k for k in range(tables.nops) if tables.Wi[k] == (-1, 0, 0, 0, -1, 0, 0, 0, -1)]
-    kinds: list[Any] = [lambda: molecule]
+    kinds: list[Any] = [lambda: molecule, lambda: [*molecule, (0, 0, (0, 1, 0, 0))]]
     if centres:
         kinds.append(lambda: [*molecule, (0, 0, (rng.choice(centres), *(rng.randint(-1, 1) for _ in range(3))))])
     for make in kinds:
@@ -421,7 +440,7 @@ EXPECTED_CLASSES = {
     "pdse2": ("Se", "Pd"),
     "p21-chain": ("B", "A"),
 }
-# the oracle builds its tables of 225 (nacl) in ~40 s, 227 (diamond) ~23 s, 2 (pminus1-centre, full) ~580 s
+# the oracle builds its tables of 225 (nacl) in ~40 s, 227 (diamond) ~23 s, 2 (pminus1-centre, full) ~650 s
 SLOW_ORACLE = ("nacl", "nacl-exchanged", "diamond", "pminus1-centre")
 
 
@@ -455,12 +474,16 @@ def test_case_net_and_round_trip(name: str) -> None:
     profiled(
         normal=tuple(n for n in CASES if n not in SLOW_ORACLE),
         extended=_oracle_grouped(("nacl", "nacl-exchanged", "diamond")),
-        full=("pminus1-centre",),
+        full=_oracle_grouped(("pminus1-centre", "periodic g")),
     ),
 )
 def test_case_matches_oracle(name: str) -> None:
-    it, sites, _, _, rows, _ = _case(name)
-    _assert_matches_oracle(_canonical_net(it, sites, rows), _oracle(name))
+    if name in ORACLE_NETS:
+        it, sites, rows, shapes = ORACLE_NETS[name]
+        expected = _oracle_net(it, sites, rows, shapes)
+    else:
+        (it, sites, _, _, rows, _), shapes, expected = _case(name), None, _oracle(name)
+    _assert_matches_oracle(_canonical_net(it, sites, rows, shapes=shapes), expected)
 
 
 def test_k2agsbs4_groups_and_species_order() -> None:
@@ -580,7 +603,7 @@ SOHNCKE = tuple(
 @pytest.mark.parametrize(
     "it,nets,scrambles",
     profiled(
-        [(it, 2, 2) for it in (4, 19, 80, 208)],
+        [(it, 2, 2) for it in (1, 4, 19, 80, 208)],
         [pytest.param(it, 6, 3) for it in SOHNCKE[::2]],
         [pytest.param(it, 6, 3) for it in SOHNCKE[1::2]],
     ),
@@ -610,7 +633,7 @@ def _mirror(it: int, sites: Any, rows: Any) -> tuple[int, Any, Any]:
     )
 
 
-# every Sohncke fixture that load_structure reads, P1 left out (its nets are cell-relative, D7)
+# every Sohncke fixture that load_structure reads
 SOHNCKE_NET_FIXTURES = (
     *(f"structreading/{n}.cif" for n in SOHNCKE if n not in (153, 180)),
     "cod/4326344.cif",
@@ -620,7 +643,12 @@ SOHNCKE_NET_FIXTURES = (
 
 @pytest.mark.parametrize(
     "path",
-    profiled(("structreading/154.cif", "structreading/208.cif"), SOHNCKE_NET_FIXTURES[::2], SOHNCKE_NET_FIXTURES[1::2]),
+    profiled(
+        # P1 (CuVO3) too: since task 4.3 its periodic nets do not depend on the cell
+        ("structreading/154.cif", "structreading/208.cif", "structreading/1.cif"),
+        SOHNCKE_NET_FIXTURES[::2],
+        SOHNCKE_NET_FIXTURES[1::2],
+    ),
 )
 def test_mirror_image_of_a_sohncke_fixture_has_the_same_net_without_preserve_chirality(path: str) -> None:
     loaded = load_structure(str(FIXTURES / path))
@@ -637,7 +665,7 @@ def test_mirror_image_of_a_sohncke_fixture_has_the_same_net_without_preserve_chi
         assert [r.groups for r in kept] == [(("i",), ("c",)), (("i",), ("b",))]
 
 
-@pytest.mark.parametrize("it", _profile((4, 33, 34, 62, 186), (14, 19, 61, 136)))
+@pytest.mark.parametrize("it", _profile((1, 4, 33, 34, 62, 186), (14, 19, 61, 136)))
 def test_random_nets_match_oracle(it: int) -> None:
     rng = random.Random(f"oracle-{it}")
     for _ in range(3):

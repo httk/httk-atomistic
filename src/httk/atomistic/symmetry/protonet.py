@@ -4,11 +4,14 @@ An *element* ``(k, n1, n2, n3)`` is operation ``k`` (0-based branch of the stand
 general Wyckoff position, identity ``0``) followed by the lattice translation ``n``.  A *row*
 ``(i, j, g)`` bonds the reference atom of site ``i`` to ``g`` applied to the reference atom of
 site ``j``; the reference atom is the first-listed Wyckoff coordinate at the site's free
-parameters, not reduced modulo one.  ``_canonical_net`` returns the smallest key (bare key,
-numbering pattern, listed pairs, codes, shapes, torsion letters) over every equivalent
-description, numbering and gauge, together with every realisation of it; in groups 3 to 15 the descriptions follow
-the cells chosen from the net (``_protonet_cells``).  Everything is exact: integers in the search, :class:`~fractions.Fraction`
-only while the per-space-group tables are built.
+parameters, not reduced modulo one.  ``_canonical_net`` returns the smallest key over every
+equivalent description, numbering and gauge, together with every realisation of it: the bare key
+(the least, or with ``own_bare`` the input's own), in P-1 with a periodic component then the form
+key κ, then the numbering pattern, listed pairs, codes, shapes and torsion letters; the assigned
+level then takes the least class-name tuple over the realisations (D3).  In groups 1 to 15 the
+descriptions follow the cells chosen from the net (``_protonet_cells``).  Everything is exact:
+integers in the search, :class:`~fractions.Fraction` while the per-space-group tables are built and
+for the bond Gram form the cells are chosen from.
 """
 
 import math
@@ -17,10 +20,17 @@ from collections.abc import Collection, Hashable, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache, cached_property, lru_cache
-from itertools import combinations, permutations, product
+from itertools import combinations, groupby, permutations, product
 
 from httk.atomistic.models.prototype.notation import _listing_positions, class_order_key
-from httk.atomistic.symmetry._protonet_cells import _cell_candidates, _Matrix2
+from httk.atomistic.symmetry._protonet_cells import (
+    _UNIT3,
+    _cell_candidates,
+    _det3,
+    _full_bond_gram,
+    _Matrix3,
+    _mul3,
+)
 from httk.atomistic.symmetry._wyckoff_actions import compile_wyckoff_action
 from httk.atomistic.symmetry.affine_operation import AffineOperation
 from httk.atomistic.symmetry.canonical_classification import (
@@ -66,6 +76,9 @@ _ZERO: _Point = (Fraction(0), Fraction(0), Fraction(0))
 _INVERSION = AffineOperation(((-1, 0, 0), (0, -1, 0), (0, 0, -1)), (0, 0, 0))
 # the numbering search sorts a node's children (order only, never the result) up to this many
 _SORTED_CHILDREN = 720
+# P-1 at positive rank: tabulate letters and forms and search one description per class of equal
+# strings; False runs the naive loop over every (cell, action) pair, for the equivalence tests
+_P1BAR_SHORTCUTS = True
 
 
 def _key(e: _Element) -> tuple[int, int, int, int, int]:
@@ -603,11 +616,10 @@ def _transfer(source_it: int, target_it: int) -> _Coset:
 
 
 @lru_cache(maxsize=1024)
-def _cell(it_number: int, X: _Matrix2) -> _Coset:
-    """Compile the ac cell change ``X`` of a monoclinic group into its own tables."""
-    (a, b), (c, d) = X
+def _cell(it_number: int, X: _Matrix3) -> _Coset:
+    """Compile the integer 3x3 cell change ``X`` chosen from a net into the group's own tables."""
     tables = _tables(it_number)
-    return tables._compile(AffineOperation(((a, 0, b), (0, 1, 0), (c, 0, d))), tables)
+    return tables._compile(AffineOperation(X), tables)
 
 
 def _moved(tables: _GroupTables, coset: _Coset, sites: Sequence[tuple[Hashable, str]], row: _Row) -> _Row:
@@ -1168,8 +1180,8 @@ class _Realisation:
     :param letters: Canonical Wyckoff letter per input site.
     :param number: 1-based site number per input site.
     :param gauge: Accumulated reference-atom change per input site.
-    :param cell: The ac cell change chosen from the net (identity outside groups 3 to 15), applied
-        first; compiled by ``_cell``.
+    :param cell: The 3x3 cell change chosen from the net (the identity outside groups 1 to 15),
+        applied first; compiled by ``_cell``.
     """
 
     coset: int
@@ -1177,7 +1189,7 @@ class _Realisation:
     letters: tuple[str, ...]
     number: tuple[int, ...]
     gauge: tuple[_Element, ...]
-    cell: _Matrix2 = ((1, 0), (0, 1))
+    cell: _Matrix3 = _UNIT3
 
 
 @dataclass(frozen=True)
@@ -1286,6 +1298,28 @@ def _class_groups(
     return group_of, rank
 
 
+type _Classes = tuple[dict[int, str], dict[Hashable, tuple[str, ...]], dict[Hashable, _Rank], tuple[_Rank, ...]]
+
+
+def _letter_class(
+    tables: _GroupTables,
+    sites: Sequence[tuple[Hashable, str]],
+    coset: _Coset,
+    cell_sites: Sequence[tuple[Hashable, str]],
+) -> _Classes:
+    """Return the letters a description gives, their class groups and ranks, and its bare key.
+
+    :param tables: The group's tables.
+    :param sites: The sites ``(class, letter)`` of the input.
+    :param coset: The description's action.
+    :param cell_sites: The sites in the description's cell.
+    :return: ``(letters, group_of, rank, bare key)``.
+    """
+    letters = {s: coset.letter(letter)[0] for s, (_, letter) in enumerate(cell_sites)}
+    group_of, rank = _class_groups(tables, sites, letters)
+    return letters, group_of, rank, tuple(sorted(rank.values()))
+
+
 @lru_cache(maxsize=4096)
 def _search(
     it_number: int,
@@ -1299,7 +1333,9 @@ def _search(
     """Search every cell, coset, class order, numbering and gauge for the smallest net (memoised).
 
     Candidates compare by the bare key, the numbering pattern, the listed pairs, the codes, the
-    shapes by site number and the torsion letters of the listed pairs, in that order. Bond
+    shapes by site number and the torsion letters of the listed pairs, in that order. In P-1 with a
+    periodic component only the descriptions with the least form key after the bare key are
+    searched, one per class of equal strings (``_P1BAR_SHORTCUTS``). Bond
     counts, and so the listing order of a numbering, are site invariants, computed once on the
     input description.
     """
@@ -1328,41 +1364,125 @@ def _search(
     result: tuple[tuple[tuple[int, int], ...], list[_Element], list[tuple[str, ...]]] | None = None
     realisations: dict[tuple[object, ...], _Realisation] = {}
     seen: set[tuple[object, ...]] = set()
-    # monoclinic: the cells chosen from the net come first (task 4.2); a net of rank 0 with a
-    # component periodic along b gets every linear class from its cells, so the tabulated set suffices
-    cells: tuple[_Matrix2, ...] = (((1, 0), (0, 1)),)
+    # groups 1 to 15: the cells chosen from the net come first (tasks 4.2, 4.3); a monoclinic net of
+    # rank 0 with a component periodic along b gets every linear class from its cells, so the
+    # tabulated set suffices
+    # P-1 with a periodic component: descriptions x -> L x + v (L = P X) compete by the bare key, then
+    # the form key κ(L G Lᵀ) of the bond Gram form G; two with equal (L mod 2, ±L G, 2v mod 2) give
+    # equal strings (Lemma A), so one is searched
+    exact = gram = None
+    if target == 2:  # scaled to integers: the order and the equality of forms are kept
+        exact = _full_bond_gram(tables, sites, ordered)
+        scale = math.lcm(*(x.denominator for row in exact for x in row))
+        gram = tuple(tuple(int(x * scale) for x in row) for row in exact)
+    cells: tuple[_Matrix3, ...] = (_UNIT3,)
     indices: Sequence[int] = range(len(tables.cosets))
-    if 3 <= target <= 15:
-        cells, rank0 = _cell_candidates(tables, sites, ordered)
+    if target <= 15:
+        cells, rank0 = _cell_candidates(tables, sites, ordered, exact)
         if rank0:
             indices = tables.tabulated
-    # filter by the bare key first: only descriptions reaching the smallest (or the own) bare key compete
+    tiered = gram is not None and any(x for row in gram for x in row)
+    shortcuts = tiered and _P1BAR_SHORTCUTS
+    # 2v mod 2 per action: v = P h is in (1/2) Z^3
+    shifts = {index: tuple(int(2 * x) % 2 for x in tables.cosets[index]._vector) for index in indices} if tiered else {}
+    own = None
+    if own_bare:
+        # the input's own bare key first (filtering globally first could discard every description with it)
+        own = tuple(sorted(_class_groups(tables, sites, dict(enumerate(letter for _, letter in sites)))[1].values()))
+    # with the shortcuts the letters depend only on the class (L mod 2, 2v mod 2), tabulated on the
+    # identity cell: E holds every 0/1 matrix with every half shift, so each class is reached there
+    # ponytail: no fallback; in the global search a class missing here (E changed) is a KeyError below,
+    # never a smaller search
+    classes: dict[tuple[tuple[int, ...], tuple[int, ...]], _Classes] = {}
+    floors: dict[tuple[int, ...], tuple[_Rank, ...]] = {}  # per L mod 2 the least bare key reached
+    if shortcuts:
+        for index in indices:
+            _checkpoint()
+            parity: tuple[int, ...] = tuple(x % 2 for x in tables.cosets[index].P)
+            if (parity, shifts[index]) not in classes:
+                classes[parity, shifts[index]] = _letter_class(tables, sites, tables.cosets[index], sites)
+        for (parity, _), (*_, bare) in classes.items():
+            if own is None or bare == own:
+                floors[parity] = min(floors.get(parity, bare), bare)
+    # the actions in runs of one matrix (in P-1 every matrix is one run): the form key once per (P, X)
+    runs = [(P, tuple(run)) for P, run in groupby(indices, key=lambda index: tables.cosets[index].P)]
+    # the running least filter key (bare key, form key): only descriptions reaching it (with own_bare:
+    # within the own bare key) are searched; with the shortcuts a whole run is skipped when even the
+    # least bare key of its L mod 2 cannot reach it
     # a kept hand in a Sohncke group: proper descriptions only (cell change times coset action)
     proper = _proper_only(tables.spacegroup, preserve_chirality)
-    described = []
+    least: tuple[tuple[_Rank, ...], tuple[int, ...]] | None = None
+    # the descriptions with the least filter key so far, in (cell, action) order
+    described: list[
+        tuple[
+            _Matrix3,
+            tuple[tuple[Hashable, str], ...],
+            list[_Row],
+            int,
+            dict[int, str],
+            dict[Hashable, tuple[str, ...]],
+            dict[Hashable, _Rank],
+            tuple[_Rank, ...],
+            tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]] | None,
+        ]
+    ] = []
     for X in cells:
         cell_sites, cell_rows = sites, ordered
-        hand = X[0][0] * X[1][1] - X[0][1] * X[1][0]
-        if X != ((1, 0), (0, 1)):
+        hand = _det3(X)
+        if X != _UNIT3:
             cell = _cell(target, X)
             cell_sites = tuple((cls, cell.letter(letter)[0]) for cls, letter in sites)
             cell_rows = [_moved(tables, cell, sites, row) for row in ordered]
-        for index in indices:
+        # per row p of an action's matrix: (p X, p X G, p X mod 2); the rows of L and L G
+        images: dict[tuple[int, ...], tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]] = {}
+        XG = _mul3(X, gram) if gram is not None else X
+        for P, run in runs:
             _checkpoint()
-            coset = tables.cosets[index]
-            if proper and hand * coset.action.determinant() < 0:
-                continue
-            letters = {s: coset.letter(letter)[0] for s, (_, letter) in enumerate(cell_sites)}
-            group_of, rank = _class_groups(tables, sites, letters)
-            described.append((X, cell_sites, cell_rows, index, letters, group_of, rank, tuple(sorted(rank.values()))))
-    if own_bare:
-        least = tuple(sorted(_class_groups(tables, sites, dict(enumerate(letter for _, letter in sites)))[1].values()))
-    else:
-        least = min(entry[-1] for entry in described)
-    for X, cell_sites, cell_rows, index, letters, group_of, rank, bare_key in described:
+            form: tuple[int, ...] = ()  # the form key, () outside the tier
+            parity = ()
+            signed: tuple[int, ...] = ()
+            if tiered:
+                for p in (P[0:3], P[3:6], P[6:9]):
+                    if p not in images:
+                        row = _mul3((p,), X)[0]
+                        images[p] = row, _mul3((p,), XG)[0], tuple(x % 2 for x in row)
+                (l0, g0, m0), (l1, g1, m1), (l2, g2, m2) = images[P[0:3]], images[P[3:6]], images[P[6:9]]
+                # κ(L G Lᵀ) = (F11, F22, F33, F23, F13, F12) with F_ij = (L G)_i . L_j
+                entries = (g0, l0), (g1, l1), (g2, l2), (g1, l2), (g0, l2), (g0, l1)
+                form = tuple(g[0] * l[0] + g[1] * l[1] + g[2] * l[2] for g, l in entries)
+                parity = m0 + m1 + m2
+                if shortcuts:
+                    # every L mod 2 has a floor in the global search; with own_bare only those reaching own
+                    floor = floors[parity] if own is None else floors.get(parity)
+                    if floor is None or (least is not None and (floor, form) > least):
+                        continue
+                flat = g0 + g1 + g2
+                signed = max(flat, tuple(-x for x in flat))  # one global sign rule for ±L G
+            for index in run:
+                _checkpoint()
+                coset = tables.cosets[index]
+                if proper and hand * coset.action.determinant() < 0:
+                    continue
+                if shortcuts:
+                    letters, group_of, rank, bare = classes[parity, shifts[index]]
+                else:
+                    letters, group_of, rank, bare = _letter_class(tables, sites, coset, cell_sites)
+                if own is not None and bare != own:
+                    continue
+                # the filter key: the bare key, then (P-1 at positive rank) the form key
+                tier = bare, form
+                if least is None or tier < least:
+                    least, described = tier, []
+                if tier == least:
+                    unique = (parity, signed, shifts[index]) if shortcuts else None
+                    described.append((X, cell_sites, cell_rows, index, letters, group_of, rank, bare, unique))
+    searched: set[tuple[object, ...]] = set()
+    for X, cell_sites, cell_rows, index, letters, group_of, rank, bare_key, unique in described:
         _checkpoint()
-        if bare_key != least:
-            continue
+        if unique is not None:
+            if unique in searched:
+                continue
+            searched.add(unique)
         coset = tables.cosets[index]
         # in one gauge, cosets and interchangeable sites that differ only by reference atoms collide below
         pre, moved = _pregauge(tables, letters, [_moved(tables, coset, cell_sites, row) for row in cell_rows])

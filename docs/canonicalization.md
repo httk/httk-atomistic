@@ -623,6 +623,8 @@ group, in that order. In P-1 the tabulated set is not closed and is replaced:
 `S` is built the same way from the elementary integer matrices (identity plus one
 off-diagonal unit), and `Tab` is the eight half translations, giving one action
 for each of the 1344 signatures (the affine maps of the eight inversion centres).
+A P-1 signature depends only on the matrix modulo 2, so each kept `σ` is stored
+as its 0/1 matrix: `S` is exactly the 168 0/1 matrices of determinant ±1.
 The sets are built once per group and cached; their letter maps are composed from
 the proven maps of the generators and the tabulated actions. For example, in
 P2₁/c the occupations `a, b`, `a, d` and `b, c` all give `AB_mP4_14_a_b`, while
@@ -696,8 +698,8 @@ the materialized value alone, its bonds and shapes, and use no coordinates. The 
 first transferred into the lower enantiomorphic group by the same inversion the
 bare routines use, and canonicalized with that group's own tables. With
 `preserve_chirality=True` a Sohncke group compares only proper descriptions (a
-monoclinic cell change times a coset action of determinant +1), so the net keeps
-the hand as the bare label does.
+cell chosen from the net times a coset action, of determinant +1 together), so
+the net keeps the hand as the bare label does.
 
 The `Protonettype` and `Protonetstructure` constructors, and `from_asu`, run the
 same search restricted to the equivalent descriptions with the input's own bare
@@ -756,16 +758,19 @@ whereas `BareProtostructure(...)` keeps any assigned description.
 
 ### Canonical net
 
-Over every equivalent description that yields the canonical bare key, every
-allowed numbering and every gauge, the canonical net minimizes, in this order:
+Over every equivalent description that yields the canonical bare key (for the
+constructors, the input's own bare key), every allowed numbering and every gauge,
+the canonical net minimizes, in this order:
 
-1. the bare key;
+1. the bare key, then, in P-1 with a periodic component, the form key `κ` of the
+   description (step 3 of the algorithm below);
 2. the sorted list of site pairs `(min, max)` of the numbers, one per row
    (the numbering pattern);
 3. the listed pairs `(listing site, target)` in label order;
 4. the list of row code keys in label order, each the least member of its double
    coset in the listed direction;
-5. the shapes by site number, compared as strings (`""` for none).
+5. the shapes by site number, compared as strings (`""` for none);
+6. the torsion letters of the listed pairs in label order (`""` for none).
 
 For a numbering, the listing order follows from the bond counts and the numbers
 alone, so steps 3 and 5 cost one pass over the rows, and step 3 prunes a
@@ -774,7 +779,9 @@ order by running the reference-atom search of step 6 below with each site's
 listing position in place of its number. Shapes never choose reference atoms: for
 a fixed description and numbering they are fixed, so step 5 only decides between
 numberings tied on steps 1 to 4, the automorphic ones that map sites of different
-shapes onto the same numbers. The net text is a function of steps 1 to 5.
+shapes onto the same numbers. The net text is a function of steps 1 to 6. At the
+assigned level the species then decide between the realisations of that net (the
+tie-break below).
 
 The result does not depend on the description. The bond counts, and so the
 listing order of a numbering, are site invariants, and shapes travel with their
@@ -799,8 +806,8 @@ class name alone.
 
 ### Algorithm
 
-All arithmetic is exact: integers in the search, `Fraction` only while the
-per-space-group tables are built.
+All arithmetic is exact: integers in the search, `Fraction` while the
+per-space-group tables are built and for the bond Gram form of step 2.
 
 1. **Tables.** Per space group, cached: integer multiplication and inverse tables
    for elements; per Wyckoff letter the site-symmetry group `H`, the lattice of
@@ -808,9 +815,9 @@ per-space-group tables are built.
    operation relabelling, an integer matrix acting on translations, and the
    target letter and `b` for every letter. Everything is computed at one generic
    exact rational probe point, so it does not depend on the structure.
-2. **Cells from the net (groups 3 to 15).** The changes between valid ac cells
-   form an infinite group `Γ`, which no finite action set reaches, so the search
-   first chooses cells from the net. It places every atom at the average of its
+2. **Cells from the net (groups 1 to 15).** In the monoclinic groups the changes
+   between valid ac cells form an infinite group `Γ`, which no finite action set
+   reaches, so the search first chooses cells from the net. It places every atom at the average of its
    bonded neighbours (exactly, over the free parameters, each row weighted by the
    number of its bonds in the cell) and forms the Gram matrix `G` of the bond
    vectors; a cell change `X` turns its ac block into `X G Xᵀ`. Its rank decides
@@ -821,9 +828,18 @@ per-space-group tables are built.
    a component to); only periodic along b, one cell per class of `Γ` modulo
    `d`; finite molecules only, the identity. Each set is taken modulo `±I`, and
    the b-periodic case runs only the tabulated cosets, since its cells already
-   cover the cell changes of `S`.
+   cover the cell changes of `S`. P1 and P-1 do the same in three dimensions
+   with the full 3×3 form: its rank is the dimension of the bonded span (the
+   sum of the components' periodic directions); a basis change puts that span
+   last, and the cells are the ones reducing the form on it, with the least
+   `κ(X G Xᵀ) = (F11, F22, F33, F23, F13, F12)` at rank 3, together with the
+   finite residues and lifts that P-1's inversion centres need. Only finite
+   components: the identity.
 3. **Cosets.** Each cell, then each coset, transforms the rows and the sites;
-   pairs whose bare key is not the minimal one are skipped.
+   pairs whose bare key is not the minimal one are skipped. In P-1 with a
+   periodic component the pairs `(X, P)` are also ranked by the form key
+   `κ(L G Lᵀ)` of `L = P X` right after the bare key, and pairs that provably
+   give equal strings are searched once.
 4. **Class order.** The classes follow `class_order_key`; every permutation of
    classes tied in count and letters is tried.
 5. **Numbering.** A branch and bound over the numbers 1, 2, ... When a site gets
@@ -858,10 +874,11 @@ per-space-group tables are built.
    sets never multiply. Within a group of tied classes, the classes that appear in
    no row are interchangeable, so they are placed in sorted order among the
    positions the bonded classes leave free. Neither change alters the result.
-8. **Result.** The smallest `(bare key, pair list, listed pairs, code keys,
-   shapes)` is kept together with all realisations `(cell, coset, numbering,
-   gauge)` of it. Results are memoised on the oriented rows reduced to their codes
-   and the shapes.
+8. **Result.** The smallest `(bare key, form key, pair list, listed pairs, code
+   keys, shapes, torsion letters)` (the form key in periodic P-1 only) is kept
+   together with representative realisations `(cell, coset, numbering, gauge)` of
+   it, enough for the species tie-break. Results are memoised on the oriented rows
+   reduced to their codes, the shapes and the torsion letters.
 
 The per-group tables are the one-off cost; a net search on a typical structure
 takes a fraction of the corresponding bare or protostructure canonicalization,
@@ -878,16 +895,17 @@ best ones.
   A net for which two descriptions give different strings is a defect to report.
 - **Low symmetry.** The canonical net is description-independent only as far as
   the searched descriptions reach every change between two valid descriptions.
-  In the monoclinic groups the cells chosen from the net (step 2) do, so no
-  monoclinic net, molecular or periodic in any direction, depends on the cell.
-  In P-1 the action set is closed in signature (see the classification family
-  canonicalizers above), so labels and nets that are not periodic in any
-  direction (molecular crystals) do not depend on the cell, but nets with any
-  periodic component remain canonical only relative to the cell that httk's
-  standardisation chooses: their codes contain lattice translations, which the
-  shears change (D7). P1 is excluded from the guarantee: it has no special
-  positions, so its labels are unaffected, but its periodic nets stay canonical
-  only relative to the cell.
+  In groups 1 to 15 the cells chosen from the net (step 2) do, so in every
+  space group the net, molecular or periodic in any direction, connected or
+  not, does not depend on the cell, origin, description, reference atoms or
+  numbering, for a fixed translation lattice and the carried species, shapes,
+  torsions and hand policy, and given that the search completes (numbering
+  blow-up, translation range below). The label is the least key over this
+  reduced domain, not over every cell: the winning description can lie in an
+  unreduced cell when the letters require it, so no reduced cell is promised.
+  It also depends on stated conventions (the order `κ`, the bonded span last,
+  and P-1's 168 action matrices); changing one is a net-form change.
+  Supercells, symmetry rediscovery and re-inferred bonds are outside it.
 - **Numbering blow-up.** The numbering search is exact but exponential in the
   worst case, with many interchangeable, similarly connected sites. The whole
   call runs under the cooperative `timeout` (default 120 seconds), the bare part
@@ -895,11 +913,17 @@ best ones.
   the default `on_limit="undetermined"` the result is an undetermined value whose
   label keeps every determined part and has `X` for the rest
   (`<bare label>__X`, see [undetermined labels](prototypes.md#undetermined-labels));
-  `on_limit="raise"` raises `CanonicalizationLimitError`.
+  `on_limit="raise"` raises `CanonicalizationLimitError`. The cells chosen
+  from the net multiply this cost: a contrived, highly symmetric P1 net (eight
+  sites of one class with self translations `k·(1,±1,±1)`, `k = 1..4`) reaches
+  the default timeout (D8).
 - **Translation range.** A label can write a translation only in -5..+4 per axis.
   Input rows and bonds take any integer translation, and gauge moves absorb
   unreduced free parameters; a canonical net that still needs a longer
-  translation (a genuinely long bond) raises `ValueError` (D4).
+  translation raises `ValueError` (D4). That is not only a genuinely long bond:
+  the canonical description, cell included, sets the translations, so no
+  general guarantee is given, and a net writable under one net form can need a
+  longer translation under another.
 - **Reference atoms are not geometry.** The canonical string does not store the
   reference atoms. Laying a net back onto coordinates requires the realisation's
   gauge, which the label does not carry.
